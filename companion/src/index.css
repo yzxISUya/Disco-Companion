@@ -81,6 +81,13 @@ body,
   user-select: text;
 }
 
+button,
+input,
+textarea,
+select {
+  -webkit-app-region: no-drag;
+}
+
 /* Minimal scrollbar */
 ::-webkit-scrollbar {
   width: 2px;
@@ -214,6 +221,10 @@ body,
   flex-shrink: 0;
 }
 
+.masthead.no-drag {
+  -webkit-app-region: no-drag;
+}
+
 .app-shell[data-theme='disco'] .masthead {
   padding: 0 6px;
 }
@@ -318,9 +329,14 @@ body,
   transition: flex-basis 0.15s ease, max-height 0.15s ease;
 }
 
+.dialogue-strip.has-options {
+  flex: 0 0 38%;
+  max-height: 46%;
+}
+
 .dialogue-strip.expanded {
-  flex: 0 0 50%;
-  max-height: 56%;
+  flex: 0 0 54%;
+  max-height: 60%;
 }
 
 .strip-bar {
@@ -486,16 +502,18 @@ body,
   font-style: italic;
 }
 
-/* Quiet read-only response options strip (no redundant preset buttons) */
+/* Scrollable read-only response options strip — block flow prevents flex vertical squishing */
 .options-bar {
+  display: block;
   border-top: 1px solid var(--rule);
   padding: 6px 14px 7px;
-  max-height: 76px;
+  max-height: 118px;
   overflow-y: auto;
   flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+}
+
+.dialogue-strip.expanded .options-bar {
+  max-height: 190px;
 }
 
 .app-shell[data-theme='disco'] .options-bar {
@@ -503,12 +521,19 @@ body,
 }
 
 .option-line {
-  font-size: 12.2px;
-  line-height: 1.5;
+  display: block;
+  padding-left: 1.55em;
+  text-indent: -1.55em;
+  margin-bottom: 4px;
+  font-size: 12.6px;
+  line-height: 1.54;
   color: var(--accent-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.option-line:last-child {
+  margin-bottom: 0;
 }
 
 .app-shell[data-theme='mono'] .option-line {
@@ -901,6 +926,7 @@ body,
   z-index: 50;
   padding: 14px 20px;
   overflow-y: auto;
+  -webkit-app-region: no-drag;
 }
 
 .sheet-head {
@@ -991,26 +1017,89 @@ body,
 }
 
 /* ==========================================================================
-   Slide-Out History Drawer (History Chat Mode — Zero Radius, Theme-Matched)
+   Slide-Out History Drawer (History Chat Mode — Theme-Faithful, No-Drag Safe)
    ========================================================================== */
 .drawer-scrim {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(0, 0, 0, 0.44);
+  background: rgba(0, 0, 0, 0.48);
   display: flex;
+  -webkit-app-region: no-drag;
 }
 
 .history-drawer {
-  width: 248px;
-  max-width: 76%;
+  position: relative;
+  width: 268px;
+  max-width: 78%;
   height: 100%;
   background: rgba(var(--modal-rgb), 0.96);
   border-right: 1px solid var(--rule-strong);
   display: flex;
   flex-direction: column;
+  -webkit-app-region: no-drag;
+}
+
+.drawer-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   padding: 10px 14px 14px;
   gap: 10px;
+}
+
+/* Disco Original Theme Drawer: parallel Feld Playback tape reel matching main column */
+.history-drawer-disco {
+  width: 282px;
+  border-right: none;
+  background: transparent;
+}
+
+.history-drawer-disco::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 11px;
+  right: 6px;
+  background:
+    linear-gradient(
+      to bottom,
+      rgba(6, 6, 5, 0.56) 0%,
+      rgba(12, 12, 10, 0.08) 14%,
+      rgba(12, 12, 10, 0) 86%,
+      rgba(5, 5, 4, 0.50) 100%
+    ),
+    rgba(12, 12, 10, 0.95);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.drawer-disco-edge-left {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 18px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.drawer-disco-edge-right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 18px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.history-drawer-disco .drawer-inner {
+  padding: 10px 24px 14px 24px;
 }
 
 .drawer-head {
@@ -1020,12 +1109,13 @@ body,
   padding-bottom: 8px;
   border-bottom: 1px solid var(--rule);
   flex-shrink: 0;
+  -webkit-app-region: no-drag;
 }
 
 .drawer-title {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   color: var(--ink-primary);
 }
 
@@ -1033,6 +1123,7 @@ body,
   display: flex;
   align-items: center;
   gap: 12px;
+  -webkit-app-region: no-drag;
 }
 
 .drawer-search {
@@ -1044,31 +1135,47 @@ body,
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+
+.history-drawer-disco .drawer-list {
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .drawer-empty {
   margin: auto 0;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.75;
   color: var(--ink-muted);
 }
 
 .drawer-item {
-  padding: 7px 6px 7px 10px;
+  padding: 7px 4px 8px 10px;
   border-left: 2px solid transparent;
   border-bottom: 1px solid var(--rule);
   cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  color: var(--ink-history);
+  transition: border-color 0.12s ease, color 0.12s ease;
 }
 
 .drawer-item:hover {
-  background: rgba(255, 255, 255, 0.035);
+  color: var(--ink-secondary);
 }
 
 .drawer-item.active {
   border-left-color: var(--accent);
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink-primary);
+}
+
+.history-drawer-disco .drawer-item {
+  padding: 6px 2px 9px 0;
+  border-left: none;
+  border-bottom: 1px solid rgba(214, 210, 198, 0.10);
+}
+
+.history-drawer-disco .drawer-item.active {
+  border-left: none;
 }
 
 .drawer-item-top {
@@ -1079,12 +1186,26 @@ body,
 }
 
 .drawer-item-title {
-  font-size: 12.8px;
-  line-height: 1.45;
-  color: var(--ink-secondary);
-  white-space: nowrap;
+  font-size: 13.2px;
+  line-height: 1.5;
+  color: inherit;
+  padding-left: 2.2em;
+  text-indent: -2.2em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.app-shell[data-theme='mono'] .drawer-item-title {
+  padding-left: 0;
+  text-indent: 0;
+}
+
+.drawer-item-index {
+  font-family: var(--font-meta);
+  font-size: 11.5px;
+  color: var(--ink-muted);
 }
 
 .drawer-item.active .drawer-item-title {
@@ -1092,10 +1213,14 @@ body,
   font-weight: 700;
 }
 
+.history-drawer-disco .drawer-item.active .drawer-item-index {
+  color: var(--accent-ink);
+}
+
 .drawer-item-del {
   border: none;
   background: transparent;
-  padding: 0;
+  padding: 2px 4px;
   font-family: var(--font-body);
   font-size: 11px;
   color: var(--ink-dim);
@@ -1114,10 +1239,25 @@ body,
 .drawer-item-meta {
   display: flex;
   gap: 6px;
-  margin-top: 2px;
+  margin-top: 3px;
   font-family: var(--font-meta);
   font-size: 10px;
   color: var(--ink-muted);
+}
+
+.history-drawer-disco .drawer-item-meta {
+  padding-left: 2.2em;
+}
+
+.drawer-disco-foot {
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+
+.drawer-new-btn {
+  height: 32px;
+  font-size: 13.8px;
 }
 
 /* ==========================================================================

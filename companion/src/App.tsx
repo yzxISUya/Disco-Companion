@@ -483,7 +483,7 @@ export default function App() {
       {effectiveTheme === 'disco' && <DiscoTapeChrome />}
 
       <div className="app-content">
-        <header className="masthead">
+        <header className={`masthead ${drawerOpen || settingsOpen ? 'no-drag' : ''}`}>
           <div className="masthead-left">
             {effectiveChatMode === 'history' && (
               <>
@@ -588,6 +588,7 @@ export default function App() {
 
       {drawerOpen && effectiveChatMode === 'history' && (
         <HistoryDrawer
+          theme={effectiveTheme}
           sessions={sessions}
           activeSessionId={activeSessionId}
           onSelectSession={(id) => {

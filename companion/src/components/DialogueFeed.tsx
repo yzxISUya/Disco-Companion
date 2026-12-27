@@ -69,7 +69,11 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
       : lines[lines.length - 1]?.id ?? null;
 
   return (
-    <section className={`dialogue-strip ${expanded ? 'expanded' : ''}`}>
+    <section
+      className={`dialogue-strip ${expanded ? 'expanded' : ''} ${
+        options.length > 0 ? 'has-options' : ''
+      }`}
+    >
       <div className="strip-bar">
         <div className="strip-bar-left">
           <span>对话 · {lines.length}</span>
