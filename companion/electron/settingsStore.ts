@@ -45,9 +45,8 @@ export function getDefaultSettings(): AppSettings {
     apiKey: readEnvFallbackApiKey(),
     model: 'deepseek-chat',
     hotkey: 'Alt+D',
-    theme: 'tape',
-    bgAlpha: 0.62,
-    opacity: 1,
+    theme: 'disco',
+    bgAlpha: 0.72,
     port: 17890,
     spoilerMode: 'moderate',
     showEnglish: true,
@@ -78,8 +77,8 @@ export class SettingsStore {
       return {
         ...defaults,
         ...parsed,
-        theme: parsed.theme === 'mono' || parsed.theme === 'casefile' || parsed.theme === 'tape' ? parsed.theme : defaults.theme,
-        bgAlpha: typeof parsed.bgAlpha === 'number' ? Math.min(0.95, Math.max(0.08, parsed.bgAlpha)) : defaults.bgAlpha,
+        theme: parsed.theme === 'mono' ? 'mono' : 'disco',
+        bgAlpha: typeof parsed.bgAlpha === 'number' ? Math.min(0.95, Math.max(0.1, parsed.bgAlpha)) : defaults.bgAlpha,
         apiKey: parsed.apiKey?.trim() || defaults.apiKey,
         saveDir: parsed.saveDir?.trim() || defaults.saveDir,
       };

@@ -95,19 +95,7 @@ function formatDialogueContext(
 }
 
 function buildUserPrompt(req: AskRequest, contextText: string): string {
-  switch (req.actionType) {
-    case 'metaphor':
-      return `${contextText}\n请重点拆解【焦点台词】及其上下文中的**政治哲学隐喻、历史文化影射、意识形态反讽和双关语**（如有英文原文请结合对照），用直白易懂的话说明游戏在讽刺或表达什么。`;
-    case 'lore':
-      return `${contextText}\n请提取【焦点台词】及最近几句中出现的**架空世界观专有名词、地名、组织派系或人物**，逐条给出简明的不剧透背景科普，帮我记住它们之间的关系。`;
-    case 'plain':
-      return `${contextText}\n请把【焦点台词】和这几轮意识流/拗口对话**翻译成最直白的大白话**，用 2~4 句话告诉我：说话人到底在表达什么态度、传递了什么关键信息？`;
-    case 'options':
-      return `${contextText}\n请逐条简析【当前可见对话选项】各自代表的**语气、潜台词或意识形态倾向**，帮我理解选不同选项在表达什么立场（注意：不要剧透具体的后续剧情结果）。`;
-    case 'custom':
-    default:
-      return `${contextText}\n玩家提问：${(req.question ?? '').trim()}`;
-  }
+  return `${contextText}\n玩家提问：${req.question.trim()}`;
 }
 
 export class LlmClient {
@@ -142,7 +130,7 @@ export class LlmClient {
     const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
 
     const systemPrompt = buildSystemPrompt(settings, progress);
-    const contextText = formatDialogueContext(lines, options, req.focusLineId, req.includeOptions);
+    const contextText = formatDialogueContext(lines, options, req.focusLineId, options.length > 0);
     const userPrompt = buildUserPrompt(req, contextText);
 
     const controller = new AbortController();

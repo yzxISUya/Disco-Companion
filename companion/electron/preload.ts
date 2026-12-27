@@ -14,8 +14,10 @@ import type {
 export interface DiscoApi {
   getSnapshot: () => Promise<CompanionSnapshot>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
-  setOpacity: (opacity: number) => Promise<void>;
   hideWindow: () => Promise<void>;
+  showMainWindow: () => Promise<void>;
+  dragOrbBy: (dx: number, dy: number) => void;
+  endOrbDrag: () => void;
   clearLines: () => Promise<void>;
   injectDemo: () => Promise<void>;
   refreshSave: () => Promise<SaveProgress | null>;
@@ -27,6 +29,7 @@ export interface DiscoApi {
   onDialogueOptions: (cb: (options: DialogueOption[]) => void) => () => void;
   onModStatus: (cb: (status: ModStatus) => void) => () => void;
   onSaveProgress: (cb: (progress: SaveProgress | null) => void) => () => void;
+  onSettingsChanged: (cb: (settings: AppSettings) => void) => () => void;
   onStreamChunk: (cb: (event: StreamChunkEvent) => void) => () => void;
   onWindowShown: (cb: () => void) => () => void;
 }
@@ -34,8 +37,10 @@ export interface DiscoApi {
 const api: DiscoApi = {
   getSnapshot: () => ipcRenderer.invoke('companion:getSnapshot'),
   updateSettings: (patch) => ipcRenderer.invoke('companion:updateSettings', patch),
-  setOpacity: (opacity) => ipcRenderer.invoke('companion:setOpacity', opacity),
   hideWindow: () => ipcRenderer.invoke('companion:hideWindow'),
+  showMainWindow: () => ipcRenderer.invoke('companion:showMainWindow'),
+  dragOrbBy: (dx, dy) => ipcRenderer.send('companion:orbDrag', dx, dy),
+  endOrbDrag: () => ipcRenderer.send('companion:orbDragEnd'),
   clearLines: () => ipcRenderer.invoke('companion:clearLines'),
   injectDemo: () => ipcRenderer.invoke('companion:injectDemo'),
   refreshSave: () => ipcRenderer.invoke('companion:refreshSave'),
@@ -63,6 +68,11 @@ const api: DiscoApi = {
     const listener = (_e: Electron.IpcRendererEvent, progress: SaveProgress | null) => cb(progress);
     ipcRenderer.on('companion:saveProgress', listener);
     return () => ipcRenderer.removeListener('companion:saveProgress', listener);
+  },
+  onSettingsChanged: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, settings: AppSettings) => cb(settings);
+    ipcRenderer.on('companion:settingsChanged', listener);
+    return () => ipcRenderer.removeListener('companion:settingsChanged', listener);
   },
   onStreamChunk: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, ev: StreamChunkEvent) => cb(ev);

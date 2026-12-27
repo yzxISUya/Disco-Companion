@@ -6,41 +6,26 @@ import type {
   GlossaryCategory,
   GlossaryEntry,
   ModStatus,
-  QuickActionType,
   SaveProgress,
   ThemeId,
 } from '../electron/types';
 import { AssistantPanel, type ChatMessage } from './components/AssistantPanel';
 import { DialogueFeed } from './components/DialogueFeed';
+import { DiscoTapeChrome } from './components/DiscoTapeChrome';
 import { GlossaryPanel } from './components/GlossaryPanel';
 import { SettingsModal } from './components/SettingsModal';
-
-const THEME_ORDER: ThemeId[] = ['tape', 'mono', 'casefile'];
-const THEME_SHORT_LABEL: Record<ThemeId, string> = {
-  tape: '纸带',
-  mono: '纯黑',
-  casefile: '案卷',
-};
 
 const FALLBACK_SETTINGS: AppSettings = {
   apiBaseUrl: 'https://api.deepseek.com/v1',
   apiKey: '',
   model: 'deepseek-chat',
   hotkey: 'Alt+D',
-  theme: 'tape',
-  bgAlpha: 0.62,
-  opacity: 1,
+  theme: 'disco',
+  bgAlpha: 0.72,
   port: 17890,
   spoilerMode: 'moderate',
   showEnglish: true,
   saveDir: '',
-};
-
-const QUICK_LABELS: Record<Exclude<QuickActionType, 'custom'>, string> = {
-  metaphor: '拆解政治哲学隐喻与反讽',
-  lore: '科普世界观专有名词与派系',
-  plain: '大白话总结核心意思',
-  options: '简析当前对话选项立场',
 };
 
 export default function App() {
@@ -108,6 +93,10 @@ export default function App() {
       setSaveProgress(progress);
     });
 
+    const offSettings = api.onSettingsChanged((next) => {
+      setSettings(next);
+    });
+
     const offChunk = api.onStreamChunk((ev) => {
       setMessages((prev) =>
         prev.map((m) => {
@@ -142,6 +131,7 @@ export default function App() {
       offOptions();
       offStatus();
       offSave();
+      offSettings();
       offChunk();
       offShown();
     };
@@ -169,18 +159,13 @@ export default function App() {
     return lines[lines.length - 1] ?? null;
   }, [lines, selectedLineId]);
 
-  const triggerAsk = useCallback(
-    (actionType: QuickActionType, customQuestion?: string) => {
+  const handleAsk = useCallback(
+    (question: string) => {
       const api = window.discoApi;
-      if (activeReqRef.current) return;
+      const trimmed = question.trim();
+      if (!trimmed || activeReqRef.current) return;
 
       const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const userText =
-        actionType === 'custom'
-          ? (customQuestion ?? '').trim()
-          : QUICK_LABELS[actionType];
-      if (!userText) return;
-
       setActiveTab('companion');
       setActiveRequestId(requestId);
       setMessages((prev) => [
@@ -188,7 +173,7 @@ export default function App() {
         {
           id: `u_${requestId}`,
           role: 'user',
-          content: userText,
+          content: trimmed,
           timestamp: Date.now(),
         },
         {
@@ -206,7 +191,7 @@ export default function App() {
             m.id === requestId
               ? {
                   ...m,
-                  content: '当前为浏览器预览模式，请使用 Electron 伴侣窗口以调用 DeepSeek API。',
+                  content: '当前为浏览器预览模式，请通过 Electron 窗口运行以调用 DeepSeek API。',
                   isStreaming: false,
                   error: true,
                 }
@@ -219,10 +204,8 @@ export default function App() {
 
       void api.ask({
         requestId,
-        actionType,
-        question: customQuestion,
+        question: trimmed,
         focusLineId: focusedLine?.id ?? null,
-        includeOptions: actionType === 'options',
       });
     },
     [focusedLine],
@@ -244,9 +227,8 @@ export default function App() {
     setSettings(updated);
   };
 
-  const handleCycleTheme = () => {
-    const idx = THEME_ORDER.indexOf(effectiveTheme);
-    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+  const handleToggleTheme = () => {
+    const next: ThemeId = effectiveTheme === 'disco' ? 'mono' : 'disco';
     void handleSaveSettings({ theme: next });
   };
 
@@ -271,12 +253,22 @@ export default function App() {
       {
         id: 'demo_1',
         kind: 'dialogue',
-        speaker: '修辞学',
-        text: '听听这个词：“道德国际”。听起来多么体面、多么理性，仿佛把炮舰涂成浅蓝色，炮弹就会带着渐进主义的温柔落下来。',
-        englishText:
-          'Listen to that word: "Moralintern". So polite, so reasonable — as if painting the aerostatics pale blue makes the shells land with incrementalist tenderness.',
-        checkText: '[修辞学：中等 - 成功]',
-        checkSuccess: true,
+        speaker: '你',
+        text: '至少我的舌头还好。（摸摸你的舌头。）',
+        timestamp: now - 3000,
+      },
+      {
+        id: 'demo_2',
+        kind: 'dialogue',
+        speaker: '镜子',
+        text: '并没有，你的鼻子像是脸庞中央的一个小气球。毕竟它为你*吸收*了那么多酒精。',
+        timestamp: now - 2000,
+      },
+      {
+        id: 'demo_3',
+        kind: 'dialogue',
+        speaker: '镜子',
+        text: '看好了！',
         timestamp: now - 1000,
       },
     ]);
@@ -321,124 +313,96 @@ export default function App() {
       data-theme={effectiveTheme}
       style={{ '--bg-alpha': String(effectiveBgAlpha) } as React.CSSProperties}
     >
-      <header className="masthead">
-        <div
-          className="masthead-meta"
-          title={`端口 127.0.0.1:${modStatus.port}${saveProgress ? ` · ${saveProgress.saveFileName}` : ''}`}
-        >
-          <span className={`masthead-state ${modStatus.connected ? 'live' : ''}`}>
-            {modStatus.connected ? 'LIVE' : 'WAIT'}
-          </span>
-          {saveProgress && (
-            <span>
-              D{saveProgress.day} {saveProgress.timeFormatted} · {saveProgress.areaLabel}
+      {effectiveTheme === 'disco' && <DiscoTapeChrome />}
+
+      <div className="app-content">
+        <header className="masthead">
+          <div
+            className="masthead-meta"
+            title={`端口 127.0.0.1:${modStatus.port}${saveProgress ? ` · ${saveProgress.saveFileName}` : ''}`}
+          >
+            <span className={`masthead-state ${modStatus.connected ? 'live' : ''}`}>
+              {modStatus.connected ? 'LIVE' : 'WAIT'}
             </span>
-          )}
-        </div>
-
-        <nav className="masthead-nav">
-          <button
-            className={`nav-link ${activeTab === 'companion' ? 'active' : ''}`}
-            onClick={() => setActiveTab('companion')}
-          >
-            伴侣
-          </button>
-          <button
-            className={`nav-link ${activeTab === 'glossary' ? 'active' : ''}`}
-            onClick={() => setActiveTab('glossary')}
-          >
-            词条{glossary.length > 0 ? `(${glossary.length})` : ''}
-          </button>
-          <span className="nav-sep">/</span>
-          <button
-            className="nav-link"
-            onClick={handleCycleTheme}
-            title="点击切换样式：极乐纸带 → 纯黑白极简 → 案卷批注"
-          >
-            {THEME_SHORT_LABEL[effectiveTheme]}
-          </button>
-          <button
-            className={`nav-link ${missingKey ? 'attention' : ''}`}
-            onClick={() => setSettingsOpen(true)}
-            title={missingKey ? '请先填写 DeepSeek API Key' : '打开设置'}
-          >
-            设置
-          </button>
-          <button
-            className="nav-link"
-            onClick={() => void window.discoApi?.hideWindow()}
-            title={`隐藏窗口 (${settings.hotkey} 呼出)`}
-          >
-            隐
-          </button>
-        </nav>
-      </header>
-
-      {activeTab === 'companion' ? (
-        <main className="main-column">
-          <DialogueFeed
-            lines={lines}
-            options={options}
-            selectedLineId={selectedLineId}
-            activeConversation={modStatus.activeConversation}
-            showEnglish={settings.showEnglish}
-            onSelectLine={(id) => setSelectedLineId(id)}
-            onToggleEnglish={handleToggleEnglish}
-            onClearLines={handleClearLines}
-            onInjectDemo={handleInjectDemo}
-            onAnalyzeOptions={() => triggerAsk('options')}
-          />
-
-          <div className="command-strip">
-            <div className="command-group">
-              <button
-                className="cmd-link"
-                disabled={isStreaming || lines.length === 0}
-                onClick={() => triggerAsk('metaphor')}
-              >
-                拆隐喻
-              </button>
-              <button
-                className="cmd-link"
-                disabled={isStreaming || lines.length === 0}
-                onClick={() => triggerAsk('lore')}
-              >
-                查名词
-              </button>
-              <button
-                className="cmd-link"
-                disabled={isStreaming || lines.length === 0}
-                onClick={() => triggerAsk('plain')}
-              >
-                说人话
-              </button>
-              <button
-                className="cmd-link"
-                disabled={isStreaming || options.length === 0}
-                onClick={() => triggerAsk('options')}
-              >
-                看选项
-              </button>
-            </div>
+            {saveProgress && (
+              <span>
+                D{saveProgress.day} {saveProgress.timeFormatted} · {saveProgress.areaLabel}
+              </span>
+            )}
           </div>
 
-          <AssistantPanel
-            messages={messages}
-            isStreaming={isStreaming}
-            inputRef={inputRef}
-            onSendQuestion={(q) => triggerAsk('custom', q)}
-            onStopStream={handleStopStream}
-            onClearChat={() => setMessages([])}
-            onSaveToGlossary={(t, c, s) => void handleUpsertGlossary(t, c, s)}
+          <nav className="masthead-nav">
+            <button
+              className={`nav-link ${activeTab === 'companion' ? 'active' : ''}`}
+              onClick={() => setActiveTab('companion')}
+            >
+              伴侣
+            </button>
+            <button
+              className={`nav-link ${activeTab === 'glossary' ? 'active' : ''}`}
+              onClick={() => setActiveTab('glossary')}
+            >
+              词条{glossary.length > 0 ? `(${glossary.length})` : ''}
+            </button>
+            <span className="nav-sep">/</span>
+            <button
+              className="nav-link"
+              onClick={handleToggleTheme}
+              title="点击切换主题：原版纸带 ↔ 黑白极简"
+            >
+              {effectiveTheme === 'disco' ? '原版' : '黑白'}
+            </button>
+            <button
+              className={`nav-link ${missingKey ? 'attention' : ''}`}
+              onClick={() => setSettingsOpen(true)}
+              title={missingKey ? '请先填写 DeepSeek API Key' : '打开设置'}
+            >
+              设置
+            </button>
+            <button
+              className="nav-link"
+              onClick={() => void window.discoApi?.hideWindow()}
+              title={`收起为圆形悬浮球 (${settings.hotkey} 切换)`}
+            >
+              隐
+            </button>
+          </nav>
+        </header>
+
+        {activeTab === 'companion' ? (
+          <main className="main-column">
+            <DialogueFeed
+              theme={effectiveTheme}
+              lines={lines}
+              options={options}
+              selectedLineId={selectedLineId}
+              activeConversation={modStatus.activeConversation}
+              showEnglish={settings.showEnglish}
+              onSelectLine={(id) => setSelectedLineId(id)}
+              onToggleEnglish={handleToggleEnglish}
+              onClearLines={handleClearLines}
+              onInjectDemo={handleInjectDemo}
+            />
+
+            <AssistantPanel
+              theme={effectiveTheme}
+              messages={messages}
+              isStreaming={isStreaming}
+              inputRef={inputRef}
+              onSendQuestion={handleAsk}
+              onStopStream={handleStopStream}
+              onClearChat={() => setMessages([])}
+              onSaveToGlossary={(t, c, s) => void handleUpsertGlossary(t, c, s)}
+            />
+          </main>
+        ) : (
+          <GlossaryPanel
+            entries={glossary}
+            onUpsert={(t, c, s) => void handleUpsertGlossary(t, c, s)}
+            onDelete={(id) => void handleDeleteGlossary(id)}
           />
-        </main>
-      ) : (
-        <GlossaryPanel
-          entries={glossary}
-          onUpsert={(t, c, s) => void handleUpsertGlossary(t, c, s)}
-          onDelete={(id) => void handleDeleteGlossary(id)}
-        />
-      )}
+        )}
+      </div>
 
       {settingsOpen && (
         <SettingsModal

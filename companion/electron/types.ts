@@ -1,3 +1,5 @@
+export type ThemeId = 'disco' | 'mono';
+
 export interface DialogueLine {
   id: string;
   kind: 'dialogue' | 'annotation';
@@ -38,8 +40,6 @@ export interface SaveProgress {
   topSkills: Array<{ key: string; name: string; value: number }>;
 }
 
-export type ThemeId = 'tape' | 'mono' | 'casefile';
-
 export interface AppSettings {
   apiBaseUrl: string;
   apiKey: string;
@@ -47,7 +47,6 @@ export interface AppSettings {
   hotkey: string;
   theme: ThemeId;
   bgAlpha: number;
-  opacity: number;
   port: number;
   spoilerMode: 'moderate' | 'strict';
   showEnglish: boolean;
@@ -57,6 +56,10 @@ export interface AppSettings {
     y: number;
     width: number;
     height: number;
+  };
+  orbPosition?: {
+    x: number;
+    y: number;
   };
 }
 
@@ -71,14 +74,10 @@ export interface GlossaryEntry {
   updatedAt: number;
 }
 
-export type QuickActionType = 'metaphor' | 'lore' | 'plain' | 'options' | 'custom';
-
 export interface AskRequest {
   requestId: string;
-  actionType: QuickActionType;
-  question?: string;
+  question: string;
   focusLineId?: string | null;
-  includeOptions?: boolean;
 }
 
 export interface StreamChunkEvent {

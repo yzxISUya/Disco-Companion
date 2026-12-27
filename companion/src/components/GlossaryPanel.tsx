@@ -54,7 +54,7 @@ export const GlossaryPanel: React.FC<GlossaryPanelProps> = ({ entries, onUpsert,
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button className="cmd-link" onClick={() => setAdding((v) => !v)}>
+        <button className="text-action confirm-link" onClick={() => setAdding((v) => !v)}>
           {adding ? '收起' : '+ 新建'}
         </button>
       </div>
@@ -102,7 +102,7 @@ export const GlossaryPanel: React.FC<GlossaryPanelProps> = ({ entries, onUpsert,
             <button className="text-action" onClick={() => setAdding(false)}>
               取消
             </button>
-            <button className="cmd-link" onClick={handleAdd}>
+            <button className="text-action confirm-link" onClick={handleAdd}>
               保存
             </button>
           </div>

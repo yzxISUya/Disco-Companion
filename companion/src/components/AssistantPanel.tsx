@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { GlossaryCategory } from '../../electron/types';
+import type { GlossaryCategory, ThemeId } from '../../electron/types';
 
 export interface ChatMessage {
   id: string;
@@ -14,6 +14,7 @@ export interface ChatMessage {
 }
 
 interface AssistantPanelProps {
+  theme: ThemeId;
   messages: ChatMessage[];
   isStreaming: boolean;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -24,6 +25,7 @@ interface AssistantPanelProps {
 }
 
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({
+  theme,
   messages,
   isStreaming,
   inputRef,
@@ -65,7 +67,6 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     setSavingMsgId(null);
   };
 
-  // Group user + assistant message pairs into clean editorial turns
   const turns: Array<{ id: string; query?: string; answer?: ChatMessage }> = [];
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
@@ -87,14 +88,19 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
       <div className="reading-scroll" ref={listRef}>
         {turns.length === 0 ? (
           <div className="reading-empty">
-            点选上方任意一句台词后，点击「拆隐喻 / 查名词 / 说人话 / 看选项」，或在下方直接输入问题。
+            选中上方任意台词作为焦点，在下方直接输入想问的隐喻、背景或专有名词。
           </div>
         ) : (
           turns.map((turn) => {
             const msg = turn.answer;
             return (
               <article key={turn.id} className="turn-block">
-                {turn.query && <div className="turn-query">› {turn.query}</div>}
+                {turn.query && (
+                  <div className="turn-query">
+                    <span className="turn-query-prefix">你 – </span>
+                    {turn.query}
+                  </div>
+                )}
                 {msg && (
                   <div className={`turn-answer ${msg.error ? 'error' : ''}`}>
                     {msg.reasoning && (
@@ -118,7 +124,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
                           <button className="text-action" onClick={() => openSaveBox(msg)}>
                             记入词条
                           </button>
-                          {turns.length > 0 && turn.id === turns[turns.length - 1].id && (
+                          {turn.id === turns[turns.length - 1].id && (
                             <button className="text-action" onClick={onClearChat}>
                               清屏
                             </button>
@@ -160,7 +166,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
                               >
                                 取消
                               </button>
-                              <button className="cmd-link" onClick={confirmSave}>
+                              <button className="text-action confirm-link" onClick={confirmSave}>
                                 保存
                               </button>
                             </div>
@@ -176,32 +182,71 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         )}
       </div>
 
-      <div className="prompt-bar">
-        <span className="prompt-glyph">›</span>
-        <textarea
-          ref={inputRef}
-          className="prompt-input"
-          rows={1}
-          placeholder="自由追问当前语境… (Enter 发送，Esc 退回游戏)"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              handleSubmit();
-            }
-          }}
-        />
-        {isStreaming ? (
-          <button className="prompt-submit" onClick={onStopStream}>
-            停止
-          </button>
-        ) : (
-          <button className="prompt-submit" onClick={handleSubmit} disabled={!input.trim()}>
-            发送
-          </button>
-        )}
-      </div>
+      {theme === 'disco' ? (
+        <div className="disco-composer">
+          <textarea
+            ref={inputRef}
+            className="prompt-input disco-textarea"
+            rows={1}
+            placeholder="针对当前对话提问… (Enter 发送，Esc 收起)"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSubmit();
+              }
+            }}
+          />
+          {isStreaming ? (
+            <button
+              type="button"
+              className="disco-continue-btn active"
+              onClick={onStopStream}
+            >
+              <span className="disco-continue-label">停止 ■</span>
+              <span className="disco-key-cap">ESC</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`disco-continue-btn ${input.trim() ? 'active' : ''}`}
+              disabled={!input.trim()}
+              onClick={handleSubmit}
+            >
+              <span className="disco-continue-label">提问 ▶</span>
+              <span className="disco-key-cap">↵</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="prompt-bar">
+          <span className="prompt-glyph">›</span>
+          <textarea
+            ref={inputRef}
+            className="prompt-input"
+            rows={1}
+            placeholder="针对当前对话提问… (Enter 发送，Esc 收起)"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSubmit();
+              }
+            }}
+          />
+          {isStreaming ? (
+            <button className="prompt-submit" onClick={onStopStream}>
+              停止
+            </button>
+          ) : (
+            <button className="prompt-submit" onClick={handleSubmit} disabled={!input.trim()}>
+              发送
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 };

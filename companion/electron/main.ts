@@ -16,6 +16,7 @@ import { SettingsStore } from './settingsStore';
 import type { AppSettings, AskRequest, CompanionSnapshot, GlossaryEntry } from './types';
 
 let mainWindow: BrowserWindow | null = null;
+let orbWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let store: SettingsStore;
 let receiver: DialogueReceiver;
@@ -25,30 +26,57 @@ let registeredHotkey: string | null = null;
 let isQuitting = false;
 
 function createTrayIcon(): Electron.NativeImage {
-  // 16x16 minimal amber/slate diamond SVG icon for Windows system tray
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    <rect width="32" height="32" rx="6" fill="#181615"/>
-    <polygon points="16,4 28,16 16,28 4,16" fill="#d97736"/>
-    <circle cx="16" cy="16" r="4" fill="#181615"/>
+    <circle cx="16" cy="16" r="13" fill="#141311" stroke="#c9b8a0" stroke-width="2"/>
+    <circle cx="16" cy="16" r="4.5" fill="#9b2b15"/>
   </svg>`;
   return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
 }
 
-function sendToRenderer(channel: string, payload?: unknown): void {
+function broadcast(channel: string, payload?: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
+  }
+  if (orbWindow && !orbWindow.isDestroyed()) {
+    orbWindow.webContents.send(channel, payload);
+  }
+}
+
+function sendToMain(channel: string, payload?: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+function showMainOverlay(): void {
+  if (orbWindow && !orbWindow.isDestroyed()) {
+    orbWindow.hide();
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    mainWindow.show();
+    mainWindow.focus();
+    sendToMain('companion:shown');
+  }
+}
+
+function hideToOrb(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.hide();
+  }
+  if (orbWindow && !orbWindow.isDestroyed()) {
+    orbWindow.setAlwaysOnTop(true, 'screen-saver');
+    // showInactive avoids stealing keyboard/mouse focus back from the game
+    orbWindow.showInactive();
   }
 }
 
 function toggleOverlay(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isVisible()) {
-    mainWindow.hide();
+    hideToOrb();
   } else {
-    mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    mainWindow.show();
-    mainWindow.focus();
-    sendToRenderer('companion:shown');
+    showMainOverlay();
   }
 }
 
@@ -79,7 +107,7 @@ function registerGlobalHotkey(hotkey: string): boolean {
 function createOverlayWindow(): BrowserWindow {
   const settings = store.getSettings();
   const display = screen.getPrimaryDisplay().workArea;
-  const defaultWidth = 460;
+  const defaultWidth = 450;
   const defaultHeight = Math.min(760, display.height - 80);
   const bounds = settings.windowBounds ?? {
     x: display.x + display.width - defaultWidth - 24,
@@ -111,7 +139,6 @@ function createOverlayWindow(): BrowserWindow {
 
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  // Keep window opacity at 1 so foreground text stays razor-sharp; CSS --bg-alpha controls veil translucency
   win.setOpacity(1);
 
   let saveBoundsTimer: NodeJS.Timeout | null = null;
@@ -130,7 +157,7 @@ function createOverlayWindow(): BrowserWindow {
   win.on('close', (e) => {
     if (!isQuitting) {
       e.preventDefault();
-      win.hide();
+      hideToOrb();
     }
   });
 
@@ -144,6 +171,58 @@ function createOverlayWindow(): BrowserWindow {
   return win;
 }
 
+function createOrbWindow(): BrowserWindow {
+  const settings = store.getSettings();
+  const display = screen.getPrimaryDisplay().workArea;
+  const orbSize = 48;
+  const pos = settings.orbPosition ?? {
+    x: display.x + display.width - orbSize - 20,
+    y: display.y + 72,
+  };
+
+  const win = new BrowserWindow({
+    x: pos.x,
+    y: pos.y,
+    width: orbSize,
+    height: orbSize,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: false,
+    backgroundColor: '#00000000',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+
+  win.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    void win.loadURL(`${devUrl}#orb`);
+  } else {
+    void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { hash: 'orb' });
+  }
+
+  return win;
+}
+
 function setupTray(): void {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('Disco Companion — 极乐迪斯科 AI 伴侣');
@@ -151,7 +230,7 @@ function setupTray(): void {
     const settings = store.getSettings();
     const menu = Menu.buildFromTemplate([
       {
-        label: `显示 / 隐藏小窗 (${settings.hotkey})`,
+        label: `显示 / 收起小窗 (${settings.hotkey})`,
         click: () => toggleOverlay(),
       },
       { type: 'separator' },
@@ -191,21 +270,28 @@ function registerIpcHandlers(): void {
     if (patch.saveDir && patch.saveDir !== prev.saveDir) {
       saveWatcher.updateDir(updated.saveDir);
     }
+    broadcast('companion:settingsChanged', updated);
     return updated;
   });
 
-  ipcMain.handle('companion:setOpacity', (_event, opacity: number) => {
-    const clamped = Math.min(1, Math.max(0.45, opacity));
-    store.updateSettings({ opacity: clamped });
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setOpacity(clamped);
-    }
+  ipcMain.handle('companion:hideWindow', () => {
+    hideToOrb();
   });
 
-  ipcMain.handle('companion:hideWindow', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.hide();
-    }
+  ipcMain.handle('companion:showMainWindow', () => {
+    showMainOverlay();
+  });
+
+  ipcMain.on('companion:orbDrag', (_event, dx: number, dy: number) => {
+    if (!orbWindow || orbWindow.isDestroyed()) return;
+    const [x, y] = orbWindow.getPosition();
+    orbWindow.setPosition(Math.round(x + dx), Math.round(y + dy), false);
+  });
+
+  ipcMain.on('companion:orbDragEnd', () => {
+    if (!orbWindow || orbWindow.isDestroyed()) return;
+    const [x, y] = orbWindow.getPosition();
+    store.updateSettings({ orbPosition: { x, y } });
   });
 
   ipcMain.handle('companion:clearLines', () => {
@@ -227,7 +313,7 @@ function registerIpcHandlers(): void {
       receiver.getLines(),
       receiver.getOptions(),
       saveWatcher.getLatest(),
-      (chunk) => sendToRenderer('companion:streamChunk', chunk),
+      (chunk) => sendToMain('companion:streamChunk', chunk),
     );
   });
 
@@ -252,10 +338,7 @@ if (!singleLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (!mainWindow.isVisible()) mainWindow.show();
-      mainWindow.focus();
-    }
+    showMainOverlay();
   });
 
   app.whenReady().then(async () => {
@@ -264,9 +347,9 @@ if (!singleLock) {
     const settings = store.getSettings();
 
     receiver = new DialogueReceiver(settings.port, {
-      onLine: (line) => sendToRenderer('companion:line', line),
-      onOptions: (options) => sendToRenderer('companion:options', options),
-      onStatusChange: (status) => sendToRenderer('companion:modStatus', status),
+      onLine: (line) => sendToMain('companion:line', line),
+      onOptions: (options) => sendToMain('companion:options', options),
+      onStatusChange: (status) => broadcast('companion:modStatus', status),
     });
 
     receiver.hydrateFromJsonl(getDefaultFallbackJsonlPath());
@@ -277,12 +360,13 @@ if (!singleLock) {
     }
 
     saveWatcher = new SaveWatcher(settings.saveDir, (progress) => {
-      sendToRenderer('companion:saveProgress', progress);
+      sendToMain('companion:saveProgress', progress);
     });
     saveWatcher.start();
 
     registerIpcHandlers();
     mainWindow = createOverlayWindow();
+    orbWindow = createOrbWindow();
     setupTray();
     registerGlobalHotkey(settings.hotkey);
   });

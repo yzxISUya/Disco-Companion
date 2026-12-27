@@ -11,9 +11,8 @@ interface SettingsModalProps {
 }
 
 const THEMES: Array<{ id: ThemeId; name: string; desc: string }> = [
-  { id: 'tape', name: '极乐纸带', desc: '炭黑浮层 · 锈红单强调' },
-  { id: 'mono', name: '纯黑白极简', desc: '纯黑浮层 · 彻底零彩色' },
-  { id: 'casefile', name: '案卷批注', desc: '旧纸墨水 · 书页双细线' },
+  { id: 'disco', name: '原版纸带', desc: '复刻极乐迪斯科胶片纸带 · 悬挂缩进与砖红行动条' },
+  { id: 'mono', name: '黑白极简', desc: '纯黑高透明浮层 · 彻底零彩色、零装饰' },
 ];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -75,7 +74,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <div className="sheet-form">
         <div className="field-row">
           <div className="field-label">
-            <span>界面样式（也可在顶栏一键切换）</span>
+            <span>界面样式（顶栏也可一键切换）</span>
           </div>
           <div className="choice-row">
             {THEMES.map((t) => (
@@ -89,20 +88,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             ))}
           </div>
-          <span className="hint-text">
-            {THEMES.find((t) => t.id === theme)?.desc}
-          </span>
+          <span className="hint-text">{THEMES.find((t) => t.id === theme)?.desc}</span>
         </div>
 
         <div className="field-row">
           <div className="field-label">
-            <span>背景底色浓度（文字始终保持 100% 锐度）</span>
+            <span>背景底色浓度（文字保持 100% 锐度）</span>
             <span>{Math.round(bgAlpha * 100)}%</span>
           </div>
           <input
             className="range-slider"
             type="range"
-            min={0.1}
+            min={0.12}
             max={0.95}
             step={0.02}
             value={bgAlpha}
@@ -186,7 +183,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div className="field-row">
           <div className="field-label">
-            <span>呼出/隐藏全局热键</span>
+            <span>呼出/收起全局热键</span>
           </div>
           <input
             className="line-input"
@@ -220,7 +217,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <button className="text-action" onClick={handleCancel}>
           取消
         </button>
-        <button className="cmd-link" onClick={handleConfirm}>
+        <button className="text-action confirm-link" onClick={handleConfirm}>
           保存设置
         </button>
       </div>
