@@ -483,13 +483,19 @@ export default function App() {
       {effectiveTheme === 'disco' && <DiscoTapeChrome />}
 
       <div className="app-content">
-        <header className={`masthead ${drawerOpen || settingsOpen ? 'no-drag' : ''}`}>
+        <header className={`masthead ${drawerOpen ? 'no-drag' : ''}`}>
           <div className="masthead-left">
             {effectiveChatMode === 'history' && (
               <>
                 <button
                   className={`nav-link drawer-trigger ${drawerOpen ? 'active' : ''}`}
-                  onClick={() => setDrawerOpen((v) => !v)}
+                  onClick={() => {
+                    if (settingsOpen) {
+                      setPreviewAppearance(null);
+                      setSettingsOpen(false);
+                    }
+                    setDrawerOpen((v) => !v);
+                  }}
                   title="展开 / 收起历史对话侧边栏"
                 >
                   历史
@@ -514,14 +520,26 @@ export default function App() {
 
           <nav className="masthead-nav">
             <button
-              className={`nav-link ${activeTab === 'companion' ? 'active' : ''}`}
-              onClick={() => setActiveTab('companion')}
+              className={`nav-link ${!settingsOpen && activeTab === 'companion' ? 'active' : ''}`}
+              onClick={() => {
+                if (settingsOpen) {
+                  setPreviewAppearance(null);
+                  setSettingsOpen(false);
+                }
+                setActiveTab('companion');
+              }}
             >
               伴侣
             </button>
             <button
-              className={`nav-link ${activeTab === 'glossary' ? 'active' : ''}`}
-              onClick={() => setActiveTab('glossary')}
+              className={`nav-link ${!settingsOpen && activeTab === 'glossary' ? 'active' : ''}`}
+              onClick={() => {
+                if (settingsOpen) {
+                  setPreviewAppearance(null);
+                  setSettingsOpen(false);
+                }
+                setActiveTab('glossary');
+              }}
             >
               词条{glossary.length > 0 ? `(${glossary.length})` : ''}
             </button>
@@ -534,9 +552,17 @@ export default function App() {
               {effectiveTheme === 'disco' ? '原版' : '黑白'}
             </button>
             <button
-              className={`nav-link ${missingKey ? 'attention' : ''}`}
-              onClick={() => setSettingsOpen(true)}
-              title={missingKey ? '请先填写 DeepSeek API Key' : '打开设置'}
+              className={`nav-link ${settingsOpen ? 'active' : missingKey ? 'attention' : ''}`}
+              onClick={() => {
+                setDrawerOpen(false);
+                if (settingsOpen) {
+                  setPreviewAppearance(null);
+                  setSettingsOpen(false);
+                } else {
+                  setSettingsOpen(true);
+                }
+              }}
+              title={missingKey ? '请先填写 DeepSeek API Key' : '打开 / 关闭设置'}
             >
               设置
             </button>
@@ -550,7 +576,23 @@ export default function App() {
           </nav>
         </header>
 
-        {activeTab === 'companion' ? (
+        {settingsOpen ? (
+          <SettingsModal
+            settings={settings}
+            saveProgress={saveProgress}
+            onPreviewAppearance={(theme, chatMode, bgAlpha) =>
+              setPreviewAppearance({ theme, chatMode, bgAlpha })
+            }
+            onSave={(patch) => void handleSaveSettings(patch)}
+            onRefreshSave={() => {
+              void window.discoApi?.refreshSave().then((p) => setSaveProgress(p));
+            }}
+            onClose={() => {
+              setPreviewAppearance(null);
+              setSettingsOpen(false);
+            }}
+          />
+        ) : activeTab === 'companion' ? (
           <main className="main-column">
             <DialogueFeed
               theme={effectiveTheme}
@@ -602,24 +644,6 @@ export default function App() {
           }}
           onDeleteSession={(id) => void handleDeleteSession(id)}
           onClose={() => setDrawerOpen(false)}
-        />
-      )}
-
-      {settingsOpen && (
-        <SettingsModal
-          settings={settings}
-          saveProgress={saveProgress}
-          onPreviewAppearance={(theme, chatMode, bgAlpha) =>
-            setPreviewAppearance({ theme, chatMode, bgAlpha })
-          }
-          onSave={(patch) => void handleSaveSettings(patch)}
-          onRefreshSave={() => {
-            void window.discoApi?.refreshSave().then((p) => setSaveProgress(p));
-          }}
-          onClose={() => {
-            setPreviewAppearance(null);
-            setSettingsOpen(false);
-          }}
         />
       )}
     </div>
