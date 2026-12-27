@@ -23,6 +23,18 @@ internal static class DialogueHooks
     private static string? _lastResponsesKey;
     private static long _lastResponsesTicks;
     private static string? _currentConversationTitle;
+    private static volatile bool _inConversation;
+
+    internal static void ResetState()
+    {
+        IsQuitting = false;
+        _inConversation = false;
+        _currentConversationTitle = null;
+        _lastLineKey = null;
+        _lastLineTicks = 0;
+        _lastResponsesKey = null;
+        _lastResponsesTicks = 0;
+    }
 
     public static void PrefixOnExitGame()
     {
@@ -143,7 +155,8 @@ internal static class DialogueHooks
         if (IsQuitting) return;
         try
         {
-            string? convTitle = TryGetConversationTitle();
+            _inConversation = true;
+            string? convTitle = TryGetConversationTitle(forceReadActive: true);
             _currentConversationTitle = convTitle;
             string? actorName = actor != null ? actor.name : null;
 
@@ -166,13 +179,16 @@ internal static class DialogueHooks
         if (IsQuitting) return;
         try
         {
+            string? endedTitle = _currentConversationTitle ?? TryGetConversationTitle(forceReadActive: true);
+            _inConversation = false;
+            _currentConversationTitle = null;
+
             Plugin.Dispatcher?.Enqueue(new
             {
                 type = "conversation_end",
-                conversationTitle = _currentConversationTitle ?? TryGetConversationTitle(),
+                conversationTitle = endedTitle,
                 timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
-            _currentConversationTitle = null;
         }
         catch (Exception ex)
         {
@@ -345,8 +361,24 @@ internal static class DialogueHooks
         return true;
     }
 
-    private static string? TryGetConversationTitle()
+    private static bool IsConversationActiveNow()
     {
+        if (_inConversation) return true;
+        try
+        {
+            return DialogueManager.isConversationActive;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? TryGetConversationTitle(bool forceReadActive = false)
+    {
+        if (!forceReadActive && !IsConversationActiveNow())
+            return null;
+
         try
         {
             var title = DialogueManager.lastConversationStarted;

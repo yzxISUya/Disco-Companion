@@ -7,6 +7,12 @@ import type {
   StreamChunkEvent,
 } from './types';
 
+const CONTEXT_WINDOW_SIZE = 24;
+const CONTEXT_BEFORE_FOCUS = 16;
+const CONTEXT_AFTER_FOCUS = 7;
+const CONNECT_TIMEOUT_MS = 45_000;
+const STREAM_IDLE_TIMEOUT_MS = 60_000;
+
 function buildSystemPrompt(settings: AppSettings, progress: SaveProgress | null): string {
   const progressBlock = progress
     ? `【玩家当前进度锚点（仅用于防剧透判断）】
@@ -48,43 +54,60 @@ ${progressBlock}
 4. 篇幅紧凑，优先控制在 150~350 字（除非用户明确要求详讲）。`;
 }
 
-function formatDialogueContext(
+export function formatDialogueContext(
   lines: DialogueLine[],
   options: DialogueOption[],
   focusLineId?: string | null,
-  includeOptions?: boolean,
 ): string {
-  const recent = lines.slice(-24);
-  const focusLine = focusLineId ? lines.find((l) => l.id === focusLineId) : recent[recent.length - 1];
+  if (lines.length === 0) {
+    return `=== 最近对话记录 ===\n（暂无实时捕获台词，直接按玩家问题作答）\n`;
+  }
 
-  const transcript = recent
+  let focusIdx = focusLineId ? lines.findIndex((l) => l.id === focusLineId) : -1;
+  if (focusIdx < 0) {
+    focusIdx = lines.length - 1;
+  }
+  const focusLine = lines[focusIdx];
+
+  // Build a centered window around the focused line so scrolling back beyond the latest 24 lines keeps nearby context
+  let start = Math.max(0, focusIdx - CONTEXT_BEFORE_FOCUS);
+  let end = Math.min(lines.length, focusIdx + CONTEXT_AFTER_FOCUS + 1);
+  if (end - start < CONTEXT_WINDOW_SIZE) {
+    if (start === 0) {
+      end = Math.min(lines.length, start + CONTEXT_WINDOW_SIZE);
+    } else if (end === lines.length) {
+      start = Math.max(0, end - CONTEXT_WINDOW_SIZE);
+    }
+  }
+
+  const windowLines = lines.slice(start, end);
+  const transcript = windowLines
     .map((l, idx) => {
-      const marker = focusLine && l.id === focusLine.id ? '>>> [焦点台词] ' : '';
+      const marker = l.id === focusLine.id ? '>>> [焦点台词] ' : '';
       const checkPart = l.checkText ? ` ${l.checkText}` : '';
       const enPart = l.englishText ? `\n    (EN: ${l.englishText})` : '';
-      return `${idx + 1}. ${marker}[${l.speaker}]${checkPart}: ${l.text}${enPart}`;
+      return `${start + idx + 1}. ${marker}[${l.speaker}]${checkPart}: ${l.text}${enPart}`;
     })
     .join('\n');
 
-  let out = '';
-  if (recent.length > 0) {
-    out += `=== 最近对话记录（按时间顺序）===\n${transcript}\n`;
-  } else {
-    out += `=== 最近对话记录 ===\n（暂无实时捕获台词，直接按玩家问题作答）\n`;
-  }
+  const isNearLatest = focusIdx >= lines.length - 3;
+  const sectionHeader = isNearLatest
+    ? '=== 最近对话记录（按时间顺序）==='
+    : `=== 焦点台词附近对话记录（第 ${start + 1}–${end} 句 / 共 ${lines.length} 句）===`;
 
-  if (focusLine) {
-    out += `\n=== 当前选中的焦点台词 ===\n[${focusLine.speaker}]: ${focusLine.text}`;
-    if (focusLine.englishText) {
-      out += `\n英文原文: ${focusLine.englishText}`;
-    }
-    if (focusLine.checkText) {
-      out += `\n检定信息: ${focusLine.checkText}`;
-    }
-    out += '\n';
-  }
+  let out = `${sectionHeader}\n${transcript}\n`;
 
-  if ((includeOptions || options.length > 0) && options.length > 0) {
+  out += `\n=== 当前选中的焦点台词 ===\n[${focusLine.speaker}]: ${focusLine.text}`;
+  if (focusLine.englishText) {
+    out += `\n英文原文: ${focusLine.englishText}`;
+  }
+  if (focusLine.checkText) {
+    out += `\n检定信息: ${focusLine.checkText}`;
+  }
+  out += '\n';
+
+  // Only attach live response choices when focusing near the current end of the dialogue
+  if (isNearLatest && options.length > 0) {
     out += `\n=== 当前可见对话选项 ===\n`;
     out += options
       .map((o) => {
@@ -98,18 +121,27 @@ function formatDialogueContext(
   return out;
 }
 
-function buildUserPrompt(req: AskRequest, contextText: string): string {
+function buildUserPrompt(req: AskRequest, contextText: string | null): string {
+  if (!contextText) {
+    return `（本次为历史会话延续提问，未附加当前游戏实时台词）\n\n玩家提问：${req.question.trim()}`;
+  }
   return `${contextText}\n玩家提问：${req.question.trim()}`;
 }
 
+interface ActiveRequestEntry {
+  controller: AbortController;
+  markManualAbort: () => void;
+}
+
 export class LlmClient {
-  private readonly activeControllers = new Map<string, AbortController>();
+  private readonly activeRequests = new Map<string, ActiveRequestEntry>();
 
   abort(requestId: string): void {
-    const ctrl = this.activeControllers.get(requestId);
-    if (ctrl) {
-      ctrl.abort();
-      this.activeControllers.delete(requestId);
+    const entry = this.activeRequests.get(requestId);
+    if (entry) {
+      entry.markManualAbort();
+      entry.controller.abort();
+      this.activeRequests.delete(requestId);
     }
   }
 
@@ -134,17 +166,79 @@ export class LlmClient {
     const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
 
     const systemPrompt = buildSystemPrompt(settings, progress);
-    const contextText = formatDialogueContext(lines, options, req.focusLineId, options.length > 0);
+    const contextText =
+      req.includeLiveContext === false
+        ? null
+        : formatDialogueContext(lines, options, req.focusLineId);
     const userPrompt = buildUserPrompt(req, contextText);
 
     // Include up to 14 prior turns (7 Q&A pairs) from the current session for seamless follow-up questions
     const priorMessages = (req.history ?? [])
       .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim().length > 0)
       .slice(-14)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map((m) => ({
+        role: m.role,
+        content:
+          m.role === 'user' && m.contextBrief
+            ? `[当时焦点台词] ${m.contextBrief}\n玩家提问：${m.content}`
+            : m.content,
+      }));
 
     const controller = new AbortController();
-    this.activeControllers.set(req.requestId, controller);
+    let abortReason: 'manual' | 'connect_timeout' | 'idle_timeout' | null = null;
+    let timeoutHandle: NodeJS.Timeout | null = null;
+
+    const resetTimer = (ms: number, reason: 'connect_timeout' | 'idle_timeout') => {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      timeoutHandle = setTimeout(() => {
+        if (!abortReason) {
+          abortReason = reason;
+          controller.abort();
+        }
+      }, ms);
+    };
+
+    const clearTimer = () => {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+    };
+
+    this.activeRequests.set(req.requestId, {
+      controller,
+      markManualAbort: () => {
+        abortReason = 'manual';
+      },
+    });
+
+    const processSseLine = (rawLine: string): boolean => {
+      const line = rawLine.trim();
+      if (!line || !line.startsWith('data:')) return false;
+      const dataStr = line.slice(5).trim();
+      if (dataStr === '[DONE]') {
+        onChunk({ requestId: req.requestId, done: true });
+        return true;
+      }
+      try {
+        const parsed = JSON.parse(dataStr) as any;
+        const delta = parsed.choices?.[0]?.delta;
+        if (!delta) return false;
+        const contentDelta = typeof delta.content === 'string' ? delta.content : undefined;
+        const reasoningDelta =
+          typeof delta.reasoning_content === 'string' ? delta.reasoning_content : undefined;
+        if (contentDelta || reasoningDelta) {
+          onChunk({
+            requestId: req.requestId,
+            delta: contentDelta,
+            reasoningDelta,
+          });
+        }
+      } catch {
+        // Skip malformed SSE keepalive chunks
+      }
+      return false;
+    };
 
     try {
       const body: Record<string, unknown> = {
@@ -162,6 +256,7 @@ export class LlmClient {
         body.temperature = 0.4;
       }
 
+      resetTimer(CONNECT_TIMEOUT_MS, 'connect_timeout');
       const resp = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -173,6 +268,7 @@ export class LlmClient {
       });
 
       if (!resp.ok) {
+        clearTimer();
         const errBody = await resp.text().catch(() => '');
         onChunk({
           requestId: req.requestId,
@@ -183,6 +279,7 @@ export class LlmClient {
       }
 
       if (!resp.body) {
+        clearTimer();
         onChunk({
           requestId: req.requestId,
           error: '模型响应流为空。',
@@ -195,45 +292,54 @@ export class LlmClient {
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
 
+      resetTimer(STREAM_IDLE_TIMEOUT_MS, 'idle_timeout');
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
+        resetTimer(STREAM_IDLE_TIMEOUT_MS, 'idle_timeout');
         buffer += decoder.decode(value, { stream: true });
         const events = buffer.split(/\r?\n/);
         buffer = events.pop() ?? '';
 
         for (const rawLine of events) {
-          const line = rawLine.trim();
-          if (!line || !line.startsWith('data:')) continue;
-          const dataStr = line.slice(5).trim();
-          if (dataStr === '[DONE]') {
-            onChunk({ requestId: req.requestId, done: true });
+          if (processSseLine(rawLine)) {
+            clearTimer();
             return;
-          }
-          try {
-            const parsed = JSON.parse(dataStr) as any;
-            const delta = parsed.choices?.[0]?.delta;
-            if (!delta) continue;
-            const contentDelta = typeof delta.content === 'string' ? delta.content : undefined;
-            const reasoningDelta =
-              typeof delta.reasoning_content === 'string' ? delta.reasoning_content : undefined;
-            if (contentDelta || reasoningDelta) {
-              onChunk({
-                requestId: req.requestId,
-                delta: contentDelta,
-                reasoningDelta,
-              });
-            }
-          } catch {
-            // Skip malformed SSE keepalive chunks
           }
         }
       }
 
+      // Flush residual UTF-8 bytes and parse any final SSE line without trailing newline
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const rawLine of buffer.split(/\r?\n/)) {
+          if (processSseLine(rawLine)) {
+            clearTimer();
+            return;
+          }
+        }
+      }
+
+      clearTimer();
       onChunk({ requestId: req.requestId, done: true });
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
+      clearTimer();
+      if (abortReason === 'manual') {
+        onChunk({ requestId: req.requestId, done: true });
+      } else if (abortReason === 'connect_timeout') {
+        onChunk({
+          requestId: req.requestId,
+          error: `连接模型接口超时（超过 ${CONNECT_TIMEOUT_MS / 1000} 秒未响应），请检查网络或 API Base URL。`,
+          done: true,
+        });
+      } else if (abortReason === 'idle_timeout') {
+        onChunk({
+          requestId: req.requestId,
+          error: `流式响应中断（超过 ${STREAM_IDLE_TIMEOUT_MS / 1000} 秒未收到新数据），请重试。`,
+          done: true,
+        });
+      } else if (err?.name === 'AbortError') {
         onChunk({ requestId: req.requestId, done: true });
       } else {
         onChunk({
@@ -243,7 +349,8 @@ export class LlmClient {
         });
       }
     } finally {
-      this.activeControllers.delete(req.requestId);
+      clearTimer();
+      this.activeRequests.delete(req.requestId);
     }
   }
 }

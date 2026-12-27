@@ -19,6 +19,7 @@ import type {
   ChatSession,
   CompanionSnapshot,
   GlossaryEntry,
+  UpdateSettingsResult,
 } from './types';
 
 let mainWindow: BrowserWindow | null = null;
@@ -86,28 +87,37 @@ function toggleOverlay(): void {
   }
 }
 
-function registerGlobalHotkey(hotkey: string): boolean {
-  if (registeredHotkey) {
+function registerGlobalHotkey(hotkey: string): { ok: boolean; normalized: string } {
+  const normalized = hotkey.trim() || 'Alt+D';
+  if (registeredHotkey && registeredHotkey.toLowerCase() === normalized.toLowerCase()) {
+    return { ok: true, normalized: registeredHotkey };
+  }
+
+  const prevHotkey = registeredHotkey;
+  let ok = false;
+  try {
+    // Register the new accelerator first so a failure leaves the previous hotkey intact
+    ok = globalShortcut.register(normalized, () => {
+      toggleOverlay();
+    });
+  } catch {
+    ok = false;
+  }
+
+  if (!ok) {
+    return { ok: false, normalized };
+  }
+
+  registeredHotkey = normalized;
+  if (prevHotkey) {
     try {
-      globalShortcut.unregister(registeredHotkey);
+      globalShortcut.unregister(prevHotkey);
     } catch {
       // Ignore
     }
-    registeredHotkey = null;
   }
-
-  const normalized = hotkey.trim() || 'Alt+D';
-  try {
-    const ok = globalShortcut.register(normalized, () => {
-      toggleOverlay();
-    });
-    if (ok) {
-      registeredHotkey = normalized;
-    }
-    return ok;
-  } catch {
-    return false;
-  }
+  rebuildTrayMenu();
+  return { ok: true, normalized };
 }
 
 function getDefaultWindowSize(): { width: number; height: number } {
@@ -246,28 +256,30 @@ function createOrbWindow(): BrowserWindow {
   return win;
 }
 
+function rebuildTrayMenu(): void {
+  if (!tray || !store) return;
+  const settings = store.getSettings();
+  const menu = Menu.buildFromTemplate([
+    {
+      label: `显示 / 收起小窗 (${registeredHotkey ?? settings.hotkey})`,
+      click: () => toggleOverlay(),
+    },
+    { type: 'separator' },
+    {
+      label: '退出 Disco Companion',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+}
+
 function setupTray(): void {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('Disco Companion — 极乐迪斯科 AI 伴侣');
-  const rebuildMenu = () => {
-    const settings = store.getSettings();
-    const menu = Menu.buildFromTemplate([
-      {
-        label: `显示 / 收起小窗 (${settings.hotkey})`,
-        click: () => toggleOverlay(),
-      },
-      { type: 'separator' },
-      {
-        label: '退出 Disco Companion',
-        click: () => {
-          isQuitting = true;
-          app.quit();
-        },
-      },
-    ]);
-    tray?.setContextMenu(menu);
-  };
-  rebuildMenu();
+  rebuildTrayMenu();
   tray.on('click', () => toggleOverlay());
 }
 
@@ -284,33 +296,51 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('companion:updateSettings', async (_event, patch: Partial<AppSettings>) => {
-    const prev = store.getSettings();
-    const updated = store.updateSettings(patch);
+  ipcMain.handle(
+    'companion:updateSettings',
+    async (_event, patch: Partial<AppSettings>): Promise<UpdateSettingsResult> => {
+      const prev = store.getSettings();
+      const safePatch: Partial<AppSettings> = { ...patch };
+      let hotkeyError: string | undefined;
 
-    if (patch.hotkey && patch.hotkey !== prev.hotkey) {
-      registerGlobalHotkey(updated.hotkey);
-    }
-    if (patch.saveDir && patch.saveDir !== prev.saveDir) {
-      saveWatcher.updateDir(updated.saveDir);
-    }
-    if (
-      mainWindow &&
-      !mainWindow.isDestroyed() &&
-      (patch.windowSizeMode !== undefined ||
-        patch.customWindowWidth !== undefined ||
-        patch.customWindowHeight !== undefined)
-    ) {
-      const target = resolveTargetWindowSize(updated);
-      const cur = mainWindow.getBounds();
-      if (cur.width !== target.width || cur.height !== target.height) {
-        mainWindow.setSize(target.width, target.height);
-        store.updateSettings({ windowBounds: mainWindow.getBounds() });
+      if (patch.hotkey !== undefined) {
+        const candidate = patch.hotkey.trim() || 'Alt+D';
+        if (candidate.toLowerCase() !== prev.hotkey.toLowerCase() || !registeredHotkey) {
+          const result = registerGlobalHotkey(candidate);
+          if (result.ok) {
+            safePatch.hotkey = result.normalized;
+          } else {
+            delete safePatch.hotkey;
+            hotkeyError = `热键 "${candidate}" 注册失败（格式无效或已被其他应用占用），已保留原热键 ${prev.hotkey}。`;
+          }
+        } else {
+          safePatch.hotkey = prev.hotkey;
+        }
       }
-    }
-    broadcast('companion:settingsChanged', updated);
-    return updated;
-  });
+
+      const updated = store.updateSettings(safePatch);
+
+      if (safePatch.saveDir && safePatch.saveDir !== prev.saveDir) {
+        saveWatcher.updateDir(updated.saveDir);
+      }
+      if (
+        mainWindow &&
+        !mainWindow.isDestroyed() &&
+        (safePatch.windowSizeMode !== undefined ||
+          safePatch.customWindowWidth !== undefined ||
+          safePatch.customWindowHeight !== undefined)
+      ) {
+        const target = resolveTargetWindowSize(updated);
+        const cur = mainWindow.getBounds();
+        if (cur.width !== target.width || cur.height !== target.height) {
+          mainWindow.setSize(target.width, target.height);
+          store.updateSettings({ windowBounds: mainWindow.getBounds() });
+        }
+      }
+      broadcast('companion:settingsChanged', updated);
+      return { settings: updated, hotkeyError };
+    },
+  );
 
   ipcMain.handle('companion:hideWindow', () => {
     hideToOrb();
@@ -396,9 +426,14 @@ if (!singleLock) {
       onLine: (line) => sendToMain('companion:line', line),
       onOptions: (options) => sendToMain('companion:options', options),
       onStatusChange: (status) => broadcast('companion:modStatus', status),
+      onFallbackLogPath: (filePath) => {
+        if (store.getSettings().fallbackLogPath !== filePath) {
+          store.updateSettings({ fallbackLogPath: filePath });
+        }
+      },
     });
 
-    receiver.hydrateFromJsonl(getDefaultFallbackJsonlPath());
+    receiver.hydrateFromJsonl(getDefaultFallbackJsonlPath(settings.fallbackLogPath));
     try {
       await receiver.start();
     } catch (err) {

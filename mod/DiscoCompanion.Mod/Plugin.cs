@@ -30,7 +30,7 @@ public sealed class Plugin : BasePlugin
     public override void Load()
     {
         Log = base.Log;
-        DialogueHooks.IsQuitting = false;
+        DialogueHooks.ResetState();
         Interlocked.Exchange(ref _shutdownStarted, 0);
 
         ConfigEntry<string> endpointUrl = Config.Bind(

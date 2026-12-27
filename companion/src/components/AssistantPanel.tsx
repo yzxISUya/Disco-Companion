@@ -8,6 +8,9 @@ interface AssistantPanelProps {
   chatMode: ChatMode;
   messages: ChatMessage[];
   isStreaming: boolean;
+  hasLiveLines: boolean;
+  attachLiveContext: boolean;
+  onToggleAttachLiveContext: () => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   onSendQuestion: (question: string) => void;
   onStopStream: () => void;
@@ -20,6 +23,9 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   chatMode,
   messages,
   isStreaming,
+  hasLiveLines,
+  attachLiveContext,
+  onToggleAttachLiveContext,
   inputRef,
   onSendQuestion,
   onStopStream,
@@ -181,6 +187,19 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
           })
         )}
       </div>
+
+      {chatMode === 'history' && messages.length > 0 && hasLiveLines && !attachLiveContext && (
+        <div className="context-detach-bar">
+          <span>历史会话续聊 · 已隔离当前游戏台词</span>
+          <button
+            type="button"
+            className="text-action confirm-link"
+            onClick={onToggleAttachLiveContext}
+          >
+            附加当前台词
+          </button>
+        </div>
+      )}
 
       {theme === 'disco' ? (
         <div className="disco-composer">

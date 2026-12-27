@@ -60,6 +60,7 @@ export interface AppSettings {
   customSystemPrompt: string;
   showEnglish: boolean;
   saveDir: string;
+  fallbackLogPath?: string;
   windowBounds?: {
     x: number;
     y: number;
@@ -87,6 +88,7 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  contextBrief?: string;
   reasoning?: string;
   isStreaming?: boolean;
   error?: boolean;
@@ -97,6 +99,8 @@ export interface ChatSession {
   id: string;
   title: string;
   messages: ChatMessage[];
+  boundConversation?: string | null;
+  lastFocusLineId?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -104,13 +108,20 @@ export interface ChatSession {
 export interface ConversationTurn {
   role: 'user' | 'assistant';
   content: string;
+  contextBrief?: string;
 }
 
 export interface AskRequest {
   requestId: string;
   question: string;
   focusLineId?: string | null;
+  includeLiveContext?: boolean;
   history?: ConversationTurn[];
+}
+
+export interface UpdateSettingsResult {
+  settings: AppSettings;
+  hotkeyError?: string;
 }
 
 export interface StreamChunkEvent {

@@ -10,11 +10,12 @@ import type {
   ModStatus,
   SaveProgress,
   StreamChunkEvent,
+  UpdateSettingsResult,
 } from './types';
 
 export interface DiscoApi {
   getSnapshot: () => Promise<CompanionSnapshot>;
-  updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+  updateSettings: (patch: Partial<AppSettings>) => Promise<UpdateSettingsResult>;
   hideWindow: () => Promise<void>;
   showMainWindow: () => Promise<void>;
   dragOrbBy: (dx: number, dy: number) => void;

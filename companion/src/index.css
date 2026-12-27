@@ -677,6 +677,23 @@ select {
   margin-top: 6px;
 }
 
+.context-detach-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 14px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-meta);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.app-shell[data-theme='disco'] .context-detach-bar {
+  padding: 5px 6px;
+}
+
 /* ==========================================================================
    Disco Original Composer — Input + Iconic #9B2B15 Brick Action Bar
    ========================================================================== */
@@ -1063,6 +1080,13 @@ select {
   font-family: var(--font-meta);
   font-size: 10.5px;
   color: var(--ink-muted);
+}
+
+.field-error {
+  font-family: var(--font-meta);
+  font-size: 10.5px;
+  color: var(--accent-ink);
+  line-height: 1.45;
 }
 
 /* ==========================================================================

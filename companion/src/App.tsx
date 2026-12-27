@@ -44,6 +44,30 @@ function makeSessionTitle(firstQuestion: string): string {
   return `${clean.slice(0, 20)}…`;
 }
 
+function makeContextBrief(line: DialogueLine | null): string | undefined {
+  if (!line) return undefined;
+  const clean = line.text.replace(/\s+/g, ' ').trim();
+  if (!clean) return undefined;
+  const clipped = clean.length > 60 ? `${clean.slice(0, 60)}…` : clean;
+  return `[${line.speaker}]: ${clipped}`;
+}
+
+function shouldAttachLiveForSession(
+  session: ChatSession,
+  currentLines: DialogueLine[],
+  activeConv: string | null,
+): boolean {
+  if (currentLines.length === 0) return false;
+  if (session.lastFocusLineId && currentLines.some((l) => l.id === session.lastFocusLineId)) {
+    return true;
+  }
+  const latestConv = activeConv ?? currentLines[currentLines.length - 1]?.conversationTitle ?? null;
+  if (session.boundConversation && latestConv && session.boundConversation === latestConv) {
+    return true;
+  }
+  return false;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<'companion' | 'glossary'>('companion');
   const [lines, setLines] = useState<DialogueLine[]>([]);
@@ -69,6 +93,7 @@ export default function App() {
   // Persistent multi-session state (history mode)
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [attachLiveContext, setAttachLiveContext] = useState<boolean>(true);
   // Ephemeral in-memory state (minimal mode — never saved to disk)
   const [minimalMessages, setMinimalMessages] = useState<ChatMessage[]>([]);
 
@@ -84,6 +109,8 @@ export default function App() {
     sessionId: string | null;
   } | null>(null);
   const sessionsRef = useRef<ChatSession[]>([]);
+  const deletedSessionIdsRef = useRef<Set<string>>(new Set());
+  const handleStopStreamRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     activeReqRef.current = activeRequestId;
@@ -112,7 +139,11 @@ export default function App() {
       sessionsRef.current = snap.sessions;
       setSessions(snap.sessions);
       if (snap.sessions.length > 0) {
-        setActiveSessionId(snap.sessions[0].id);
+        const first = snap.sessions[0];
+        setActiveSessionId(first.id);
+        setAttachLiveContext(
+          shouldAttachLiveForSession(first, snap.lines, snap.modStatus.activeConversation),
+        );
       }
     });
 
@@ -165,20 +196,25 @@ export default function App() {
         setMinimalMessages((prev) => applyToList(prev));
       } else if (target && target.requestId === ev.requestId && target.sessionId) {
         const sid = target.sessionId;
-        const nextList = sessionsRef.current.map((s) => {
-          if (s.id !== sid) return s;
-          return {
-            ...s,
-            messages: applyToList(s.messages),
-            updatedAt: Date.now(),
-          };
-        });
-        sessionsRef.current = nextList;
-        setSessions(nextList);
-        if (ev.done) {
-          const finished = nextList.find((s) => s.id === sid);
-          if (finished) {
-            void window.discoApi?.saveSession(finished);
+        if (
+          !deletedSessionIdsRef.current.has(sid) &&
+          sessionsRef.current.some((s) => s.id === sid)
+        ) {
+          const nextList = sessionsRef.current.map((s) => {
+            if (s.id !== sid) return s;
+            return {
+              ...s,
+              messages: applyToList(s.messages),
+              updatedAt: Date.now(),
+            };
+          });
+          sessionsRef.current = nextList;
+          setSessions(nextList);
+          if (ev.done) {
+            const finished = nextList.find((s) => s.id === sid);
+            if (finished) {
+              void window.discoApi?.saveSession(finished);
+            }
           }
         }
       }
@@ -215,6 +251,11 @@ export default function App() {
       }
       if (drawerOpen) {
         setDrawerOpen(false);
+        return;
+      }
+      if (activeReqRef.current) {
+        e.preventDefault();
+        handleStopStreamRef.current();
         return;
       }
       void window.discoApi?.hideWindow();
@@ -256,10 +297,19 @@ export default function App() {
 
       const now = Date.now();
       const requestId = `req_${now}_${Math.random().toString(36).slice(2, 6)}`;
+      const includeLiveContext =
+        effectiveChatMode === 'minimal' || !activeSessionId ? true : attachLiveContext;
+      const contextBrief = includeLiveContext ? makeContextBrief(focusedLine) : undefined;
+      const boundConv = includeLiveContext
+        ? focusedLine?.conversationTitle ?? modStatus.activeConversation ?? null
+        : undefined;
+      const boundFocusId = includeLiveContext ? focusedLine?.id ?? null : undefined;
+
       const userMsg: ChatMessage = {
         id: `u_${requestId}`,
         role: 'user',
         content: trimmed,
+        contextBrief,
         timestamp: now,
       };
       const assistantMsg: ChatMessage = {
@@ -273,7 +323,11 @@ export default function App() {
       // Extract clean prior turns for multi-turn conversation continuity in BOTH modes
       const priorHistory = displayedMessages
         .filter((m) => !m.error && !m.isStreaming && m.content.trim().length > 0)
-        .map((m) => ({ role: m.role, content: m.content }));
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+          contextBrief: m.contextBrief,
+        }));
 
       setActiveTab('companion');
       activeReqRef.current = requestId;
@@ -294,18 +348,25 @@ export default function App() {
             id: targetSessionId,
             title: makeSessionTitle(trimmed),
             messages: [userMsg, assistantMsg],
+            boundConversation: boundConv ?? null,
+            lastFocusLineId: boundFocusId ?? null,
             createdAt: now,
             updatedAt: now,
           };
           const nextList = [newSession, ...sessionsRef.current];
           sessionsRef.current = nextList;
           setActiveSessionId(targetSessionId);
+          setAttachLiveContext(true);
           setSessions(nextList);
           void api?.saveSession(newSession);
         } else {
           const updated: ChatSession = {
             ...existing,
             messages: [...existing.messages, userMsg, assistantMsg],
+            boundConversation:
+              boundConv !== undefined ? boundConv : existing.boundConversation ?? null,
+            lastFocusLineId:
+              boundFocusId !== undefined ? boundFocusId : existing.lastFocusLineId ?? null,
             updatedAt: now,
           };
           const nextList = [updated, ...sessionsRef.current.filter((s) => s.id !== existing.id)];
@@ -355,11 +416,19 @@ export default function App() {
       void api.ask({
         requestId,
         question: trimmed,
-        focusLineId: focusedLine?.id ?? null,
+        focusLineId: includeLiveContext ? focusedLine?.id ?? null : null,
+        includeLiveContext,
         history: priorHistory,
       });
     },
-    [displayedMessages, effectiveChatMode, activeSessionId, focusedLine],
+    [
+      displayedMessages,
+      effectiveChatMode,
+      activeSessionId,
+      attachLiveContext,
+      focusedLine,
+      modStatus.activeConversation,
+    ],
   );
 
   const handleStopStream = () => {
@@ -388,22 +457,29 @@ export default function App() {
       setMinimalMessages((prev) => finalizeList(prev));
     } else if (target && target.requestId === reqId && target.sessionId) {
       const sid = target.sessionId;
-      const nextList = sessionsRef.current.map((s) =>
-        s.id === sid ? { ...s, messages: finalizeList(s.messages), updatedAt: Date.now() } : s,
-      );
-      sessionsRef.current = nextList;
-      setSessions(nextList);
-      const finished = nextList.find((s) => s.id === sid);
-      if (finished) {
-        void window.discoApi?.saveSession(finished);
+      if (
+        !deletedSessionIdsRef.current.has(sid) &&
+        sessionsRef.current.some((s) => s.id === sid)
+      ) {
+        const nextList = sessionsRef.current.map((s) =>
+          s.id === sid ? { ...s, messages: finalizeList(s.messages), updatedAt: Date.now() } : s,
+        );
+        sessionsRef.current = nextList;
+        setSessions(nextList);
+        const finished = nextList.find((s) => s.id === sid);
+        if (finished) {
+          void window.discoApi?.saveSession(finished);
+        }
       }
     }
   };
+  handleStopStreamRef.current = handleStopStream;
 
   const handleResetCurrentChat = () => {
-    if (activeRequestId) {
+    if (activeReqRef.current) {
       handleStopStream();
     }
+    setAttachLiveContext(true);
     if (effectiveChatMode === 'minimal') {
       setMinimalMessages([]);
     } else {
@@ -413,26 +489,41 @@ export default function App() {
   };
 
   const handleDeleteSession = async (id: string) => {
+    // Abort without re-saving if the deleted session is the one currently streaming
+    if (activeReqRef.current && streamTargetRef.current?.sessionId === id) {
+      const reqId = activeReqRef.current;
+      void window.discoApi?.abortAsk(reqId);
+      activeReqRef.current = null;
+      setActiveRequestId(null);
+      streamTargetRef.current = null;
+    }
+
+    deletedSessionIdsRef.current.add(id);
+    const nextLocal = sessionsRef.current.filter((s) => s.id !== id);
+    sessionsRef.current = nextLocal;
+    setSessions(nextLocal);
+
     if (activeSessionId === id) {
       setActiveSessionId(null);
+      setAttachLiveContext(true);
     }
-    if (!window.discoApi) {
-      setSessions((prev) => prev.filter((s) => s.id !== id));
-      return;
+
+    if (window.discoApi) {
+      await window.discoApi.deleteSession(id);
     }
-    const next = await window.discoApi.deleteSession(id);
-    sessionsRef.current = next;
-    setSessions(next);
   };
 
-  const handleSaveSettings = async (patch: Partial<AppSettings>) => {
+  const handleSaveSettings = async (
+    patch: Partial<AppSettings>,
+  ): Promise<{ hotkeyError?: string }> => {
     setPreviewAppearance(null);
     if (!window.discoApi) {
       setSettings((s) => ({ ...s, ...patch }));
-      return;
+      return {};
     }
-    const updated = await window.discoApi.updateSettings(patch);
-    setSettings(updated);
+    const res = await window.discoApi.updateSettings(patch);
+    setSettings(res.settings);
+    return { hotkeyError: res.hotkeyError };
   };
 
   const handleToggleTheme = () => {
@@ -629,7 +720,7 @@ export default function App() {
             onPreviewAppearance={(theme, chatMode, bgAlpha, fontSize) =>
               setPreviewAppearance({ theme, chatMode, bgAlpha, fontSize })
             }
-            onSave={(patch) => void handleSaveSettings(patch)}
+            onSave={(patch) => handleSaveSettings(patch)}
             onRefreshSave={() => {
               void window.discoApi?.refreshSave().then((p) => setSaveProgress(p));
             }}
@@ -647,7 +738,10 @@ export default function App() {
               selectedLineId={selectedLineId}
               activeConversation={modStatus.activeConversation}
               showEnglish={settings.showEnglish}
-              onSelectLine={(id) => setSelectedLineId(id)}
+              onSelectLine={(id) => {
+                setSelectedLineId(id);
+                setAttachLiveContext(true);
+              }}
               onToggleEnglish={handleToggleEnglish}
               onClearLines={handleClearLines}
               onInjectDemo={handleInjectDemo}
@@ -658,6 +752,11 @@ export default function App() {
               chatMode={effectiveChatMode}
               messages={displayedMessages}
               isStreaming={isStreaming}
+              hasLiveLines={lines.length > 0}
+              attachLiveContext={
+                effectiveChatMode === 'minimal' || !activeSessionId ? true : attachLiveContext
+              }
+              onToggleAttachLiveContext={() => setAttachLiveContext((v) => !v)}
               inputRef={inputRef}
               onSendQuestion={handleAsk}
               onStopStream={handleStopStream}
@@ -680,11 +779,24 @@ export default function App() {
           sessions={sessions}
           activeSessionId={activeSessionId}
           onSelectSession={(id) => {
+            if (activeReqRef.current && streamTargetRef.current?.sessionId !== id) {
+              handleStopStream();
+            }
+            const targetSession = sessionsRef.current.find((s) => s.id === id);
             setActiveSessionId(id);
+            setAttachLiveContext(
+              targetSession
+                ? shouldAttachLiveForSession(targetSession, lines, modStatus.activeConversation)
+                : true,
+            );
             setActiveTab('companion');
           }}
           onNewSession={() => {
+            if (activeReqRef.current) {
+              handleStopStream();
+            }
             setActiveSessionId(null);
+            setAttachLiveContext(true);
             setActiveTab('companion');
             setTimeout(() => inputRef.current?.focus(), 40);
           }}

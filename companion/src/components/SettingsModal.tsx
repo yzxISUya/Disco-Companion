@@ -17,7 +17,7 @@ interface SettingsModalProps {
     bgAlpha: number,
     fontSize: number,
   ) => void;
-  onSave: (patch: Partial<AppSettings>) => void;
+  onSave: (patch: Partial<AppSettings>) => Promise<{ hotkeyError?: string } | void>;
   onRefreshSave: () => void;
   onClose: () => void;
 }
@@ -64,6 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState(settings.model);
   const [hotkey, setHotkey] = useState(settings.hotkey);
+  const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [spoilerMode, setSpoilerMode] = useState<SystemPromptMode>(settings.spoilerMode);
   const [customSystemPrompt, setCustomSystemPrompt] = useState(settings.customSystemPrompt);
   const [saveDir, setSaveDir] = useState(settings.saveDir);
@@ -71,6 +72,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setTheme(settings.theme);
   }, [settings.theme]);
+
+  useEffect(() => {
+    setHotkey(settings.hotkey);
+  }, [settings.hotkey]);
 
   const handleSelectTheme = (nextTheme: ThemeId) => {
     setTheme(nextTheme);
@@ -102,11 +107,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onClose();
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     const parsedW = Math.min(1400, Math.max(360, Math.round(Number(customWidth) || 450)));
     const parsedH = Math.min(1400, Math.max(460, Math.round(Number(customHeight) || 760)));
 
-    onSave({
+    setHotkeyError(null);
+    const res = await onSave({
       theme,
       chatMode,
       bgAlpha: Math.min(1, Math.max(0, bgAlpha)),
@@ -122,6 +128,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       customSystemPrompt,
       saveDir: saveDir.trim(),
     });
+
+    if (res?.hotkeyError) {
+      setHotkeyError(res.hotkeyError);
+      setHotkey(settings.hotkey);
+      return;
+    }
     onClose();
   };
 
@@ -375,9 +387,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <input
               className="line-input"
               value={hotkey}
-              onChange={(e) => setHotkey(e.target.value)}
+              onChange={(e) => {
+                setHotkey(e.target.value);
+                if (hotkeyError) setHotkeyError(null);
+              }}
               placeholder="Alt+D"
             />
+            {hotkeyError && <span className="field-error">{hotkeyError}</span>}
           </div>
 
           <div className="field-row">

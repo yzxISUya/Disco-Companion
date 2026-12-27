@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Text;
@@ -13,6 +14,10 @@ namespace DiscoCompanion.Mod;
 
 internal sealed class EventDispatcher : IDisposable
 {
+    private const long MaxFallbackLogBytes = 2 * 1024 * 1024;
+    private const int RetainedLogLinesOnRotate = 500;
+    private static readonly TimeSpan OfflineBackoffDuration = TimeSpan.FromSeconds(3);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -26,8 +31,12 @@ internal sealed class EventDispatcher : IDisposable
     private readonly HttpClient _http;
     private readonly Channel<string> _channel;
     private readonly CancellationTokenSource _cts = new();
+    private readonly Task _workerTask;
+    private readonly Task _heartbeatTask;
     private int _disposed;
     private long _lastErrorLogTicks;
+    private long _backoffUntilTicks;
+    private int _logWriteBatches;
 
     public EventDispatcher(string endpointUrl, string? fallbackLogPath, ManualLogSource log)
     {
@@ -56,8 +65,8 @@ internal sealed class EventDispatcher : IDisposable
             SingleWriter = false,
         });
 
-        _ = Task.Run(WorkerLoopAsync);
-        _ = Task.Run(HeartbeatLoopAsync);
+        _workerTask = Task.Run(WorkerLoopAsync);
+        _heartbeatTask = Task.Run(HeartbeatLoopAsync);
     }
 
     public void Enqueue(object payload)
@@ -77,15 +86,45 @@ internal sealed class EventDispatcher : IDisposable
     private async Task WorkerLoopAsync()
     {
         var reader = _channel.Reader;
+        var batch = new List<string>(16);
         try
         {
             while (await reader.WaitToReadAsync(_cts.Token).ConfigureAwait(false))
             {
-                while (reader.TryRead(out var json))
+                batch.Clear();
+                while (batch.Count < 64 && reader.TryRead(out var json))
+                {
+                    batch.Add(json);
+                }
+
+                if (batch.Count == 0) continue;
+
+                // Always persist non-heartbeat events first so offline timeouts never drop fallback logs
+                AppendFallbackLogBatch(batch);
+
+                foreach (var json in batch)
                 {
                     if (_cts.IsCancellationRequested) return;
-                    AppendFallbackLog(json);
-                    await PostJsonAsync(json).ConfigureAwait(false);
+
+                    bool isProbe = json.Contains("\"type\":\"heartbeat\"", StringComparison.Ordinal)
+                        || json.Contains("\"type\":\"mod_ready\"", StringComparison.Ordinal);
+
+                    if (!isProbe && DateTime.UtcNow.Ticks < Interlocked.Read(ref _backoffUntilTicks))
+                    {
+                        continue;
+                    }
+
+                    bool ok = await PostJsonAsync(json).ConfigureAwait(false);
+                    if (ok)
+                    {
+                        Interlocked.Exchange(ref _backoffUntilTicks, 0);
+                    }
+                    else
+                    {
+                        Interlocked.Exchange(
+                            ref _backoffUntilTicks,
+                            DateTime.UtcNow.Add(OfflineBackoffDuration).Ticks);
+                    }
                 }
             }
         }
@@ -111,6 +150,7 @@ internal sealed class EventDispatcher : IDisposable
             {
                 type = "mod_ready",
                 modVersion = Plugin.PluginVersion,
+                fallbackLogPath = _fallbackLogPath,
                 timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
 
@@ -135,9 +175,9 @@ internal sealed class EventDispatcher : IDisposable
         }
     }
 
-    private async Task PostJsonAsync(string json)
+    private async Task<bool> PostJsonAsync(string json)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (Volatile.Read(ref _disposed) != 0) return false;
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, _endpointUrl)
@@ -147,26 +187,71 @@ internal sealed class EventDispatcher : IDisposable
             req.Headers.ConnectionClose = true;
             using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, _cts.Token)
                 .ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
         }
         catch
         {
             // Expected when companion overlay is not running or shutting down
+            return false;
         }
     }
 
-    private void AppendFallbackLog(string json)
+    private void AppendFallbackLogBatch(List<string> batch)
     {
         if (string.IsNullOrEmpty(_fallbackLogPath)) return;
-        if (json.Contains("\"type\":\"heartbeat\"", StringComparison.Ordinal)) return;
         try
         {
+            var toWrite = new List<string>(batch.Count);
+            foreach (var json in batch)
+            {
+                if (!json.Contains("\"type\":\"heartbeat\"", StringComparison.Ordinal))
+                {
+                    toWrite.Add(json);
+                }
+            }
+
+            if (toWrite.Count == 0) return;
+
             var dir = Path.GetDirectoryName(_fallbackLogPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.AppendAllText(_fallbackLogPath, json + Environment.NewLine, Encoding.UTF8);
+            File.AppendAllLines(_fallbackLogPath, toWrite, Encoding.UTF8);
+
+            if ((++_logWriteBatches % 25) == 1)
+            {
+                RotateFallbackLogIfNeeded();
+            }
         }
         catch
         {
             // Never disrupt gameplay on disk I/O error
+        }
+    }
+
+    private void RotateFallbackLogIfNeeded()
+    {
+        if (string.IsNullOrEmpty(_fallbackLogPath)) return;
+        try
+        {
+            var fi = new FileInfo(_fallbackLogPath);
+            if (!fi.Exists || fi.Length <= MaxFallbackLogBytes) return;
+
+            var ring = new Queue<string>(RetainedLogLinesOnRotate + 1);
+            foreach (var line in File.ReadLines(_fallbackLogPath, Encoding.UTF8))
+            {
+                if (ring.Count >= RetainedLogLinesOnRotate)
+                {
+                    ring.Dequeue();
+                }
+                ring.Enqueue(line);
+            }
+
+            string tmpPath = _fallbackLogPath + ".tmp";
+            File.WriteAllLines(tmpPath, ring, Encoding.UTF8);
+            File.Move(tmpPath, _fallbackLogPath, overwrite: true);
+        }
+        catch
+        {
+            // Never disrupt gameplay on log rotation error
         }
     }
 
@@ -189,6 +274,14 @@ internal sealed class EventDispatcher : IDisposable
             _cts.Cancel();
             _channel.Writer.TryComplete();
             _http.CancelPendingRequests();
+            try
+            {
+                Task.WhenAll(_workerTask, _heartbeatTask).Wait(150);
+            }
+            catch
+            {
+                // Best-effort bounded wait during Unity teardown
+            }
             _http.Dispose();
             _cts.Dispose();
         }
