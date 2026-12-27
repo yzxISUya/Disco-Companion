@@ -110,16 +110,33 @@ function registerGlobalHotkey(hotkey: string): boolean {
   }
 }
 
+function getDefaultWindowSize(): { width: number; height: number } {
+  const display = screen.getPrimaryDisplay().workArea;
+  return {
+    width: 450,
+    height: Math.min(760, display.height - 80),
+  };
+}
+
+function resolveTargetWindowSize(settings: AppSettings): { width: number; height: number } {
+  const display = screen.getPrimaryDisplay().workArea;
+  if (settings.windowSizeMode === 'custom') {
+    const width = Math.min(display.width, Math.max(360, Math.round(settings.customWindowWidth || 450)));
+    const height = Math.min(display.height, Math.max(460, Math.round(settings.customWindowHeight || 760)));
+    return { width, height };
+  }
+  return getDefaultWindowSize();
+}
+
 function createOverlayWindow(): BrowserWindow {
   const settings = store.getSettings();
   const display = screen.getPrimaryDisplay().workArea;
-  const defaultWidth = 450;
-  const defaultHeight = Math.min(760, display.height - 80);
-  const bounds = settings.windowBounds ?? {
-    x: display.x + display.width - defaultWidth - 24,
-    y: display.y + 40,
-    width: defaultWidth,
-    height: defaultHeight,
+  const targetSize = resolveTargetWindowSize(settings);
+  const bounds = {
+    x: settings.windowBounds?.x ?? display.x + display.width - targetSize.width - 24,
+    y: settings.windowBounds?.y ?? display.y + 40,
+    width: targetSize.width,
+    height: targetSize.height,
   };
 
   const win = new BrowserWindow({
@@ -276,6 +293,20 @@ function registerIpcHandlers(): void {
     }
     if (patch.saveDir && patch.saveDir !== prev.saveDir) {
       saveWatcher.updateDir(updated.saveDir);
+    }
+    if (
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      (patch.windowSizeMode !== undefined ||
+        patch.customWindowWidth !== undefined ||
+        patch.customWindowHeight !== undefined)
+    ) {
+      const target = resolveTargetWindowSize(updated);
+      const cur = mainWindow.getBounds();
+      if (cur.width !== target.width || cur.height !== target.height) {
+        mainWindow.setSize(target.width, target.height);
+        store.updateSettings({ windowBounds: mainWindow.getBounds() });
+      }
     }
     broadcast('companion:settingsChanged', updated);
     return updated;

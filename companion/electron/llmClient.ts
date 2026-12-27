@@ -8,6 +8,20 @@ import type {
 } from './types';
 
 function buildSystemPrompt(settings: AppSettings, progress: SaveProgress | null): string {
+  const progressBlock = progress
+    ? `【玩家当前进度锚点（仅用于防剧透判断）】
+- 当前时间：第 ${progress.day} 天 ${progress.timeFormatted}
+- 当前区域：${progress.areaLabel} (${progress.areaId})
+- 金·曷城是否在队：${progress.isKimInParty ? '是' : '否'}
+- 最近活跃任务：${progress.lastActiveTask ?? '无'}
+- 进行中任务标识：${progress.activeTasks.slice(0, 10).join(', ') || '无'}
+- 玩家高点数技能：${progress.topSkills.map((s) => `${s.name}(${s.value})`).join('、') || '未知'}`
+    : `【玩家当前进度锚点】未检测到本地存档，默认按前期（第 1 天马丁内斯）保守防剧透处理。`;
+
+  if (settings.spoilerMode === 'custom' && settings.customSystemPrompt.trim()) {
+    return `${settings.customSystemPrompt.trim()}\n\n${progressBlock}`;
+  }
+
   const spoilerRules =
     settings.spoilerMode === 'strict'
       ? `【严格零剧透规则】
@@ -18,16 +32,6 @@ function buildSystemPrompt(settings: AppSettings, progress: SaveProgress | null)
 - 允许展开：现实政治哲学概念与意识形态戏谑（如康米/马克思主义、自由主义/极自由主义、道德主义/中间派、法西斯/复古民族主义）、历史文化隐喻（如巴黎公社、冷战、东欧转型、黑色侦探片典故）、结合英文原文拆解双关语；以及**不涉及案情与反转的基础世界观常识**（如瑞瓦肖的地理与公社历史概要、联盟/道德国际、野松公司与码头工会的公开对立、灰域的入门级表层概念）。
 - 严格禁区（绝对不可剧透）：凶案真凶与作案细节、主角的隐藏过去与真实姓名/情感往事（除非已出现在下方对话中）、NPC 的隐藏立场/幕后身份、灰域与主线后期反转、未到达区域剧情及结局走向。
 - 当用户问题触及剧透禁区时，必须直接说明“该问题涉及后续剧情悬念，按当前进度暂不剧透”，只能基于已看到的对话线索做开放式分析。`;
-
-  const progressBlock = progress
-    ? `【玩家当前进度锚点（仅用于防剧透判断）】
-- 当前时间：第 ${progress.day} 天 ${progress.timeFormatted}
-- 当前区域：${progress.areaLabel} (${progress.areaId})
-- 金·曷城是否在队：${progress.isKimInParty ? '是' : '否'}
-- 最近活跃任务：${progress.lastActiveTask ?? '无'}
-- 进行中任务标识：${progress.activeTasks.slice(0, 10).join(', ') || '无'}
-- 玩家高点数技能：${progress.topSkills.map((s) => `${s.name}(${s.value})`).join('、') || '未知'}`
-    : `【玩家当前进度锚点】未检测到本地存档，默认按前期（第 1 天马丁内斯）保守防剧透处理。`;
 
   return `你是《极乐迪斯科（Disco Elysium）》的专属防剧透阅读理解伴侣。玩家的痛点是：游戏中大量政治哲学/历史文化隐喻、意识形态反讽，以及架空世界观专有名词和人物派系难以理解与记忆。
 

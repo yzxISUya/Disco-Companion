@@ -27,8 +27,13 @@ const FALLBACK_SETTINGS: AppSettings = {
   theme: 'disco',
   chatMode: 'history',
   bgAlpha: 0.72,
+  fontSize: 14,
+  windowSizeMode: 'default',
+  customWindowWidth: 450,
+  customWindowHeight: 760,
   port: 17890,
   spoilerMode: 'moderate',
+  customSystemPrompt: '',
   showEnglish: true,
   saveDir: '',
 };
@@ -57,6 +62,7 @@ export default function App() {
     theme: ThemeId;
     chatMode: ChatMode;
     bgAlpha: number;
+    fontSize: number;
   } | null>(null);
   const [glossary, setGlossary] = useState<GlossaryEntry[]>([]);
 
@@ -90,6 +96,7 @@ export default function App() {
   const effectiveTheme = previewAppearance?.theme ?? settings.theme;
   const effectiveChatMode = previewAppearance?.chatMode ?? settings.chatMode;
   const effectiveBgAlpha = previewAppearance?.bgAlpha ?? settings.bgAlpha;
+  const effectiveFontSize = previewAppearance?.fontSize ?? settings.fontSize;
 
   useEffect(() => {
     const api = window.discoApi;
@@ -478,7 +485,12 @@ export default function App() {
     <div
       className="app-shell"
       data-theme={effectiveTheme}
-      style={{ '--bg-alpha': String(effectiveBgAlpha) } as React.CSSProperties}
+      style={
+        {
+          '--bg-alpha': String(effectiveBgAlpha),
+          '--font-size-base': `${effectiveFontSize}px`,
+        } as React.CSSProperties
+      }
     >
       {effectiveTheme === 'disco' && <DiscoTapeChrome />}
 
@@ -580,8 +592,8 @@ export default function App() {
           <SettingsModal
             settings={settings}
             saveProgress={saveProgress}
-            onPreviewAppearance={(theme, chatMode, bgAlpha) =>
-              setPreviewAppearance({ theme, chatMode, bgAlpha })
+            onPreviewAppearance={(theme, chatMode, bgAlpha, fontSize) =>
+              setPreviewAppearance({ theme, chatMode, bgAlpha, fontSize })
             }
             onSave={(patch) => void handleSaveSettings(patch)}
             onRefreshSave={() => {

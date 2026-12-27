@@ -13,6 +13,7 @@
   --veil-rgb: 12, 12, 10;
   --modal-rgb: 14, 14, 12;
   --bg-alpha: 0.72;
+  --font-size-base: 14px;
   --ink-primary: #f1eee7;
   --ink-history: #96988f;
   --ink-you-history: #8a8f8c;
@@ -128,12 +129,13 @@ select {
   background:
     linear-gradient(
       to bottom,
-      rgba(6, 6, 5, 0.55) 0%,
-      rgba(12, 12, 10, 0.05) 14%,
-      rgba(12, 12, 10, 0) 88%,
-      rgba(5, 5, 4, 0.45) 100%
+      rgba(5, 5, 4, 0.45) 0%,
+      rgba(12, 12, 10, 0) 15%,
+      rgba(12, 12, 10, 0) 86%,
+      rgba(5, 5, 4, 0.42) 100%
     ),
-    rgba(var(--veil-rgb), var(--bg-alpha));
+    rgb(var(--veil-rgb));
+  opacity: var(--bg-alpha);
   pointer-events: none;
   z-index: 0;
 }
@@ -454,7 +456,7 @@ select {
 .line-inline {
   padding-left: 1.55em;
   text-indent: -1.55em;
-  font-size: 13.8px;
+  font-size: var(--font-size-base);
   line-height: 1.66;
   white-space: pre-wrap;
   word-break: break-word;
@@ -496,7 +498,7 @@ select {
 .line-english {
   margin-top: 2px;
   padding-left: 1.55em;
-  font-size: 11.5px;
+  font-size: calc(var(--font-size-base) - 2px);
   line-height: 1.48;
   color: var(--ink-muted);
   font-style: italic;
@@ -525,7 +527,7 @@ select {
   padding-left: 1.55em;
   text-indent: -1.55em;
   margin-bottom: 4px;
-  font-size: 12.6px;
+  font-size: calc(var(--font-size-base) - 1px);
   line-height: 1.54;
   color: var(--accent-ink);
   white-space: normal;
@@ -590,7 +592,7 @@ select {
 .turn-query {
   padding-left: 1.4em;
   text-indent: -1.4em;
-  font-size: 13px;
+  font-size: calc(var(--font-size-base) - 1px);
   line-height: 1.6;
   color: var(--ink-history);
 }
@@ -600,7 +602,7 @@ select {
 }
 
 .turn-answer {
-  font-size: 14.2px;
+  font-size: calc(var(--font-size-base) + 0.4px);
   line-height: 1.82;
   color: var(--ink-primary);
 }
@@ -635,7 +637,7 @@ select {
 .prose h3,
 .prose h4 {
   margin: 12px 0 6px;
-  font-size: 14.2px;
+  font-size: calc(var(--font-size-base) + 0.4px);
   font-weight: 700;
   color: var(--accent-ink);
 }
@@ -768,7 +770,7 @@ select {
   background: transparent;
   color: var(--ink-primary);
   font-family: var(--font-body);
-  font-size: 13.6px;
+  font-size: var(--font-size-base);
   line-height: 1.55;
   resize: none;
   min-height: 24px;
@@ -836,7 +838,7 @@ select {
   background: transparent;
   color: var(--ink-primary);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: calc(var(--font-size-base) - 1px);
   padding: 4px 0;
   outline: none;
   text-shadow: inherit;
@@ -889,7 +891,7 @@ select {
 }
 
 .glossary-term {
-  font-size: 14px;
+  font-size: calc(var(--font-size-base) + 0.5px);
   font-weight: 700;
   color: var(--accent-ink);
 }
@@ -901,7 +903,7 @@ select {
 }
 
 .glossary-body {
-  font-size: 13.2px;
+  font-size: var(--font-size-base);
   line-height: 1.72;
   color: var(--ink-primary);
   white-space: pre-wrap;
@@ -986,7 +988,7 @@ select {
   background: transparent;
   padding: 2px 0;
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: calc(var(--font-size-base) - 1px);
   color: var(--ink-secondary);
   cursor: pointer;
   border-bottom: 1px solid transparent;
@@ -1009,6 +1011,29 @@ select {
   width: 100%;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+.size-input-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.size-input-field {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+}
+
+.custom-prompt-area {
+  margin-top: 4px;
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.6;
+  font-size: calc(var(--font-size-base) - 1px);
+  padding: 6px 0;
 }
 
 .settings-disco-foot {

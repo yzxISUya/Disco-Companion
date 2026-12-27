@@ -1,5 +1,7 @@
 export type ThemeId = 'disco' | 'mono';
 export type ChatMode = 'history' | 'minimal';
+export type SystemPromptMode = 'moderate' | 'strict' | 'custom';
+export type WindowSizeMode = 'default' | 'custom';
 
 export interface DialogueLine {
   id: string;
@@ -49,8 +51,13 @@ export interface AppSettings {
   theme: ThemeId;
   chatMode: ChatMode;
   bgAlpha: number;
+  fontSize: number;
+  windowSizeMode: WindowSizeMode;
+  customWindowWidth: number;
+  customWindowHeight: number;
   port: number;
-  spoilerMode: 'moderate' | 'strict';
+  spoilerMode: SystemPromptMode;
+  customSystemPrompt: string;
   showEnglish: boolean;
   saveDir: string;
   windowBounds?: {

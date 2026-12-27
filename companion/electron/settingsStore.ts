@@ -47,8 +47,13 @@ export function getDefaultSettings(): AppSettings {
     theme: 'disco',
     chatMode: 'history',
     bgAlpha: 0.72,
+    fontSize: 14,
+    windowSizeMode: 'default',
+    customWindowWidth: 450,
+    customWindowHeight: 760,
     port: 17890,
     spoilerMode: 'moderate',
+    customSystemPrompt: '',
     showEnglish: true,
     saveDir: getDefaultSaveDir(),
   };
@@ -85,8 +90,27 @@ export class SettingsStore {
         chatMode: parsed.chatMode === 'minimal' ? 'minimal' : 'history',
         bgAlpha:
           typeof parsed.bgAlpha === 'number'
-            ? Math.min(0.95, Math.max(0.1, parsed.bgAlpha))
+            ? Math.min(1, Math.max(0, parsed.bgAlpha))
             : defaults.bgAlpha,
+        fontSize:
+          typeof parsed.fontSize === 'number'
+            ? Math.min(22, Math.max(11, Math.round(parsed.fontSize)))
+            : defaults.fontSize,
+        windowSizeMode: parsed.windowSizeMode === 'custom' ? 'custom' : 'default',
+        customWindowWidth:
+          typeof parsed.customWindowWidth === 'number'
+            ? Math.min(1400, Math.max(360, Math.round(parsed.customWindowWidth)))
+            : defaults.customWindowWidth,
+        customWindowHeight:
+          typeof parsed.customWindowHeight === 'number'
+            ? Math.min(1400, Math.max(460, Math.round(parsed.customWindowHeight)))
+            : defaults.customWindowHeight,
+        spoilerMode:
+          parsed.spoilerMode === 'strict' || parsed.spoilerMode === 'custom'
+            ? parsed.spoilerMode
+            : 'moderate',
+        customSystemPrompt:
+          typeof parsed.customSystemPrompt === 'string' ? parsed.customSystemPrompt : '',
         apiKey: parsed.apiKey?.trim() || defaults.apiKey,
         saveDir: parsed.saveDir?.trim() || defaults.saveDir,
       };

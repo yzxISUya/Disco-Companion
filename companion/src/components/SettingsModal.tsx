@@ -1,10 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import type { AppSettings, ChatMode, SaveProgress, ThemeId } from '../../electron/types';
+import type {
+  AppSettings,
+  ChatMode,
+  SaveProgress,
+  SystemPromptMode,
+  ThemeId,
+  WindowSizeMode,
+} from '../../electron/types';
 
 interface SettingsModalProps {
   settings: AppSettings;
   saveProgress: SaveProgress | null;
-  onPreviewAppearance: (theme: ThemeId, chatMode: ChatMode, bgAlpha: number) => void;
+  onPreviewAppearance: (
+    theme: ThemeId,
+    chatMode: ChatMode,
+    bgAlpha: number,
+    fontSize: number,
+  ) => void;
   onSave: (patch: Partial<AppSettings>) => void;
   onRefreshSave: () => void;
   onClose: () => void;
@@ -20,6 +32,18 @@ const CHAT_MODES: Array<{ id: ChatMode; name: string; desc: string }> = [
   { id: 'minimal', name: '极简对话', desc: '仅保留当前临时对话，无侧边栏；关闭或清屏后不保存（不删旧历史）' },
 ];
 
+const SYSTEM_PROMPT_MODES: Array<{ id: SystemPromptMode; name: string; desc: string }> = [
+  { id: 'moderate', name: '适度世界观科普', desc: '可解释政治哲学隐喻与无剧透世界观常识，严禁剧透案情与反转' },
+  { id: 'strict', name: '严格零剧透', desc: '仅基于已出现台词拆解字面与现实隐喻，不主动扩展背景' },
+  { id: 'custom', name: '自定义', desc: '使用下方自定义 System Prompt（运行时仍自动附带存档进度与对话流）' },
+];
+
+const DEFAULT_CUSTOM_PROMPT_TEMPLATE = `你是《极乐迪斯科（Disco Elysium）》的阅读伴侣。
+请直接、简洁地回答玩家关于当前台词的提问：
+1. 先用 1~2 句大白话说明核心意思；
+2. 再拆解涉及的政治哲学隐喻、历史文化梗或专有名词；
+3. 严禁剧透凶案真相、人物隐藏身份与后续章节反转。`;
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   saveProgress,
@@ -31,48 +55,71 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [theme, setTheme] = useState<ThemeId>(settings.theme);
   const [chatMode, setChatMode] = useState<ChatMode>(settings.chatMode);
   const [bgAlpha, setBgAlpha] = useState<number>(settings.bgAlpha);
-
-  useEffect(() => {
-    setTheme(settings.theme);
-  }, [settings.theme]);
+  const [fontSize, setFontSize] = useState<number>(settings.fontSize);
+  const [windowSizeMode, setWindowSizeMode] = useState<WindowSizeMode>(settings.windowSizeMode);
+  const [customWidth, setCustomWidth] = useState<string>(String(settings.customWindowWidth));
+  const [customHeight, setCustomHeight] = useState<string>(String(settings.customWindowHeight));
   const [apiBaseUrl, setApiBaseUrl] = useState(settings.apiBaseUrl);
   const [apiKey, setApiKey] = useState(settings.apiKey);
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState(settings.model);
   const [hotkey, setHotkey] = useState(settings.hotkey);
-  const [spoilerMode, setSpoilerMode] = useState(settings.spoilerMode);
+  const [spoilerMode, setSpoilerMode] = useState<SystemPromptMode>(settings.spoilerMode);
+  const [customSystemPrompt, setCustomSystemPrompt] = useState(settings.customSystemPrompt);
   const [saveDir, setSaveDir] = useState(settings.saveDir);
+
+  useEffect(() => {
+    setTheme(settings.theme);
+  }, [settings.theme]);
 
   const handleSelectTheme = (nextTheme: ThemeId) => {
     setTheme(nextTheme);
-    onPreviewAppearance(nextTheme, chatMode, bgAlpha);
+    onPreviewAppearance(nextTheme, chatMode, bgAlpha, fontSize);
   };
 
   const handleSelectChatMode = (nextMode: ChatMode) => {
     setChatMode(nextMode);
-    onPreviewAppearance(theme, nextMode, bgAlpha);
+    onPreviewAppearance(theme, nextMode, bgAlpha, fontSize);
   };
 
   const handleAlphaChange = (nextAlpha: number) => {
     setBgAlpha(nextAlpha);
-    onPreviewAppearance(theme, chatMode, nextAlpha);
+    onPreviewAppearance(theme, chatMode, nextAlpha, fontSize);
+  };
+
+  const handleFontSizeChange = (nextSize: number) => {
+    setFontSize(nextSize);
+    onPreviewAppearance(theme, chatMode, bgAlpha, nextSize);
+  };
+
+  const handleUseCurrentWindowSize = () => {
+    setCustomWidth(String(Math.round(window.outerWidth || window.innerWidth || 450)));
+    setCustomHeight(String(Math.round(window.outerHeight || window.innerHeight || 760)));
   };
 
   const handleCancel = () => {
-    onPreviewAppearance(settings.theme, settings.chatMode, settings.bgAlpha);
+    onPreviewAppearance(settings.theme, settings.chatMode, settings.bgAlpha, settings.fontSize);
     onClose();
   };
 
   const handleConfirm = () => {
+    const parsedW = Math.min(1400, Math.max(360, Math.round(Number(customWidth) || 450)));
+    const parsedH = Math.min(1400, Math.max(460, Math.round(Number(customHeight) || 760)));
+
     onSave({
       theme,
       chatMode,
-      bgAlpha,
+      bgAlpha: Math.min(1, Math.max(0, bgAlpha)),
+      fontSize: Math.min(22, Math.max(11, Math.round(fontSize))),
+      windowSizeMode,
+      customWindowWidth: parsedW,
+      customWindowHeight: parsedH,
       apiBaseUrl: apiBaseUrl.trim() || 'https://api.deepseek.com/v1',
       apiKey: apiKey.trim(),
       model: model.trim() || 'deepseek-chat',
       hotkey: hotkey.trim() || 'Alt+D',
       spoilerMode,
+      customSystemPrompt,
       saveDir: saveDir.trim(),
     });
     onClose();
@@ -139,12 +186,130 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <input
               className="range-slider"
               type="range"
-              min={0.12}
-              max={0.95}
-              step={0.02}
+              min={0}
+              max={1}
+              step={0.01}
               value={bgAlpha}
               onChange={(e) => handleAlphaChange(Number(e.target.value))}
             />
+          </div>
+
+          <div className="field-row">
+            <div className="field-label">
+              <span>字体大小（实时生效）</span>
+              <span>{fontSize}px</span>
+            </div>
+            <input
+              className="range-slider font-size-slider"
+              type="range"
+              min={11}
+              max={22}
+              step={1}
+              value={fontSize}
+              onChange={(e) => handleFontSizeChange(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="field-row">
+            <div className="field-label">
+              <span>默认窗口大小</span>
+              {windowSizeMode === 'custom' && (
+                <button
+                  type="button"
+                  className="text-action"
+                  onClick={handleUseCurrentWindowSize}
+                >
+                  读取当前尺寸
+                </button>
+              )}
+            </div>
+            <div className="choice-row">
+              <button
+                type="button"
+                className={`choice-link ${windowSizeMode === 'default' ? 'active' : ''}`}
+                onClick={() => setWindowSizeMode('default')}
+              >
+                默认（450 × 760）
+              </button>
+              <button
+                type="button"
+                className={`choice-link ${windowSizeMode === 'custom' ? 'active' : ''}`}
+                onClick={() => setWindowSizeMode('custom')}
+              >
+                自定义
+              </button>
+            </div>
+            {windowSizeMode === 'custom' && (
+              <div className="size-input-row">
+                <label className="size-input-field">
+                  <span className="hint-text">宽</span>
+                  <input
+                    className="line-input"
+                    type="number"
+                    min={360}
+                    max={1400}
+                    value={customWidth}
+                    onChange={(e) => setCustomWidth(e.target.value)}
+                  />
+                </label>
+                <span className="hint-text">×</span>
+                <label className="size-input-field">
+                  <span className="hint-text">高</span>
+                  <input
+                    className="line-input"
+                    type="number"
+                    min={460}
+                    max={1400}
+                    value={customHeight}
+                    onChange={(e) => setCustomHeight(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="field-row">
+            <div className="field-label">
+              <span>System Prompt</span>
+              {spoilerMode === 'custom' && (
+                <button
+                  type="button"
+                  className="text-action"
+                  onClick={() => setCustomSystemPrompt(DEFAULT_CUSTOM_PROMPT_TEMPLATE)}
+                >
+                  填入默认模板
+                </button>
+              )}
+            </div>
+            <div className="choice-row">
+              {SYSTEM_PROMPT_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`choice-link ${spoilerMode === m.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setSpoilerMode(m.id);
+                    if (m.id === 'custom' && !customSystemPrompt.trim()) {
+                      setCustomSystemPrompt(DEFAULT_CUSTOM_PROMPT_TEMPLATE);
+                    }
+                  }}
+                >
+                  {m.name}
+                </button>
+              ))}
+            </div>
+            <span className="hint-text">
+              {SYSTEM_PROMPT_MODES.find((m) => m.id === spoilerMode)?.desc}
+            </span>
+            {spoilerMode === 'custom' && (
+              <textarea
+                className="line-input custom-prompt-area"
+                rows={5}
+                value={customSystemPrompt}
+                onChange={(e) => setCustomSystemPrompt(e.target.value)}
+                placeholder="输入自定义 System Prompt…"
+              />
+            )}
           </div>
 
           <div className="field-row">
@@ -199,28 +364,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setModel('deepseek-reasoner')}
               >
                 deepseek-reasoner
-              </button>
-            </div>
-          </div>
-
-          <div className="field-row">
-            <div className="field-label">
-              <span>防剧透策略</span>
-            </div>
-            <div className="choice-row">
-              <button
-                type="button"
-                className={`choice-link ${spoilerMode === 'moderate' ? 'active' : ''}`}
-                onClick={() => setSpoilerMode('moderate')}
-              >
-                适度世界观科普（推荐）
-              </button>
-              <button
-                type="button"
-                className={`choice-link ${spoilerMode === 'strict' ? 'active' : ''}`}
-                onClick={() => setSpoilerMode('strict')}
-              >
-                严格零剧透
               </button>
             </div>
           </div>
