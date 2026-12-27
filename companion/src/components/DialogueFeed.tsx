@@ -1,5 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
-import type { DialogueLine, DialogueOption, ThemeId } from '../../electron/types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  DialogueLine,
+  DialogueOption,
+  GlossaryEntry,
+  ThemeId,
+} from '../../electron/types';
+import {
+  compileGlossaryMatcher,
+  segmentTextByGlossary,
+  type CompiledGlossaryMatcher,
+} from '../utils/glossaryMatcher';
 
 interface DialogueFeedProps {
   theme: ThemeId;
@@ -8,28 +18,89 @@ interface DialogueFeedProps {
   selectedLineId: string | null;
   activeConversation: string | null;
   showEnglish: boolean;
+  glossary: GlossaryEntry[];
+  glossaryHighlightEnabled: boolean;
   onSelectLine: (id: string | null) => void;
+  onOpenGlossaryEntry: (entryId: string) => void;
   onToggleEnglish: () => void;
   onClearLines: () => void;
   onInjectDemo: () => void;
 }
 
+interface HoveredGlossaryCard {
+  entry: GlossaryEntry;
+  left: number;
+  top: number;
+  width: number;
+  placement: 'below' | 'above';
+}
+
+const NEAR_BOTTOM_THRESHOLD = 28;
+
+function renderPlainWithGlossary(
+  text: string,
+  matcher: CompiledGlossaryMatcher | null,
+  keyPrefix: string,
+  onEnter: (entry: GlossaryEntry, el: HTMLElement) => void,
+  onLeave: () => void,
+): React.ReactNode {
+  if (!matcher) return text;
+  const segments = segmentTextByGlossary(text, matcher);
+  if (segments.length === 1 && !segments[0].entry) return text;
+
+  return segments.map((seg, idx) => {
+    if (!seg.entry) {
+      return <React.Fragment key={`${keyPrefix}_${idx}`}>{seg.text}</React.Fragment>;
+    }
+    const entry = seg.entry;
+    return (
+      <span
+        key={`${keyPrefix}_${idx}`}
+        className="glossary-hit"
+        role="button"
+        tabIndex={0}
+        onMouseEnter={(e) => onEnter(entry, e.currentTarget)}
+        onMouseLeave={onLeave}
+        onFocus={(e) => onEnter(entry, e.currentTarget)}
+        onBlur={onLeave}
+        onClick={(e) => {
+          e.stopPropagation();
+          onEnter(entry, e.currentTarget);
+        }}
+      >
+        {seg.text}
+      </span>
+    );
+  });
+}
+
 /**
- * Renders Disco Elysium's *emphasized* words cleanly as italic without leaking raw asterisks
- * in reading flow, while keeping original text intact if unpaired.
+ * Renders Disco Elysium's *emphasized* words cleanly as italic without leaking raw asterisks,
+ * while optionally highlighting matched glossary terms inside both normal and italicized spans.
  */
-function renderDiscoText(text: string): React.ReactNode {
-  if (!text.includes('*')) return text;
+function renderDiscoText(
+  text: string,
+  matcher: CompiledGlossaryMatcher | null,
+  onEnter: (entry: GlossaryEntry, el: HTMLElement) => void,
+  onLeave: () => void,
+): React.ReactNode {
+  if (!text.includes('*')) {
+    return renderPlainWithGlossary(text, matcher, 'p', onEnter, onLeave);
+  }
   const parts = text.split(/(\*[^*\n]+\*)/g);
   return parts.map((part, i) => {
     if (part.length > 2 && part.startsWith('*') && part.endsWith('*')) {
       return (
         <em key={i} className="disco-em">
-          {part.slice(1, -1)}
+          {renderPlainWithGlossary(part.slice(1, -1), matcher, `em${i}`, onEnter, onLeave)}
         </em>
       );
     }
-    return <React.Fragment key={i}>{part}</React.Fragment>;
+    return (
+      <React.Fragment key={i}>
+        {renderPlainWithGlossary(part, matcher, `t${i}`, onEnter, onLeave)}
+      </React.Fragment>
+    );
   });
 }
 
@@ -39,8 +110,6 @@ function getSpeakerToneClass(speaker: string): string {
   return 'speaker-other';
 }
 
-const NEAR_BOTTOM_THRESHOLD = 28;
-
 export const DialogueFeed: React.FC<DialogueFeedProps> = ({
   theme,
   lines,
@@ -48,15 +117,66 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
   selectedLineId,
   activeConversation,
   showEnglish,
+  glossary,
+  glossaryHighlightEnabled,
   onSelectLine,
+  onOpenGlossaryEntry,
   onToggleEnglish,
   onClearLines,
   onInjectDemo,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [isScrolledUp, setIsScrolledUp] = useState(false);
+  const [hoveredCard, setHoveredCard] = useState<HoveredGlossaryCard | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const shouldAutoScrollRef = useRef(true);
+  const closePopoverTimerRef = useRef<number | null>(null);
+
+  const glossaryMatcher = useMemo(() => {
+    if (!glossaryHighlightEnabled || glossary.length === 0) return null;
+    return compileGlossaryMatcher(glossary);
+  }, [glossaryHighlightEnabled, glossary]);
+
+  const cancelClosePopover = () => {
+    if (closePopoverTimerRef.current !== null) {
+      window.clearTimeout(closePopoverTimerRef.current);
+      closePopoverTimerRef.current = null;
+    }
+  };
+
+  const scheduleClosePopover = () => {
+    cancelClosePopover();
+    closePopoverTimerRef.current = window.setTimeout(() => {
+      setHoveredCard(null);
+      closePopoverTimerRef.current = null;
+    }, 150);
+  };
+
+  const openPopover = (entry: GlossaryEntry, anchorEl: HTMLElement) => {
+    cancelClosePopover();
+    const rect = anchorEl.getBoundingClientRect();
+    const vw = window.innerWidth || 450;
+    const vh = window.innerHeight || 760;
+    const width = Math.min(310, Math.max(210, vw - 28));
+    const left = Math.max(14, Math.min(rect.left, vw - width - 14));
+    const spaceBelow = vh - rect.bottom;
+    const placement: 'below' | 'above' = spaceBelow >= 156 ? 'below' : 'above';
+    const top = placement === 'below' ? rect.bottom + 6 : Math.max(12, rect.top - 6);
+    setHoveredCard({ entry, left, top, width, placement });
+  };
+
+  useEffect(() => {
+    if (!glossaryHighlightEnabled) {
+      cancelClosePopover();
+      setHoveredCard(null);
+    }
+  }, [glossaryHighlightEnabled]);
+
+  useEffect(() => {
+    return () => {
+      cancelClosePopover();
+    };
+  }, []);
 
   const latestLineId = lines[lines.length - 1]?.id ?? null;
   const isFocusPinned =
@@ -65,6 +185,10 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
     lines.some((l) => l.id === selectedLineId);
 
   const handleScroll = () => {
+    if (hoveredCard) {
+      cancelClosePopover();
+      setHoveredCard(null);
+    }
     const el = listRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -188,10 +312,22 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
                   </span>
                   <span className="line-dash"> – </span>
                   {line.checkText && <span className="line-check">{line.checkText} </span>}
-                  {line.text && <span className="line-body">{renderDiscoText(line.text)}</span>}
+                  {line.text && (
+                    <span className="line-body">
+                      {renderDiscoText(line.text, glossaryMatcher, openPopover, scheduleClosePopover)}
+                    </span>
+                  )}
                 </div>
                 {showEnglish && line.englishText && (
-                  <div className="line-english">{line.englishText}</div>
+                  <div className="line-english">
+                    {renderPlainWithGlossary(
+                      line.englishText,
+                      glossaryMatcher,
+                      `en_${line.id}`,
+                      openPopover,
+                      scheduleClosePopover,
+                    )}
+                  </div>
                 )}
               </div>
             );
@@ -203,9 +339,45 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
         <div className="options-bar">
           {options.map((opt) => (
             <div key={opt.index} className="option-line" title={opt.text}>
-              <span className="option-num">{opt.index}.</span> {renderDiscoText(opt.text)}
+              <span className="option-num">{opt.index}.</span>{' '}
+              {renderDiscoText(opt.text, glossaryMatcher, openPopover, scheduleClosePopover)}
             </div>
           ))}
+        </div>
+      )}
+
+      {hoveredCard && (
+        <div
+          className={`glossary-popover ${hoveredCard.placement === 'above' ? 'placement-above' : ''}`}
+          style={{
+            left: hoveredCard.left,
+            top: hoveredCard.top,
+            width: hoveredCard.width,
+          }}
+          onMouseEnter={cancelClosePopover}
+          onMouseLeave={scheduleClosePopover}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="glossary-popover-head">
+            <span className="glossary-popover-term">{hoveredCard.entry.term}</span>
+            <span className="glossary-popover-cat">{hoveredCard.entry.category}</span>
+            <button
+              type="button"
+              className="text-action confirm-link glossary-popover-jump"
+              onClick={() => {
+                const id = hoveredCard.entry.id;
+                cancelClosePopover();
+                setHoveredCard(null);
+                onOpenGlossaryEntry(id);
+              }}
+            >
+              词条本 →
+            </button>
+          </div>
+          <div className="glossary-popover-body">{hoveredCard.entry.summary}</div>
+          {hoveredCard.entry.sourceLine && (
+            <div className="glossary-popover-source">出处：{hoveredCard.entry.sourceLine}</div>
+          )}
         </div>
       )}
     </section>

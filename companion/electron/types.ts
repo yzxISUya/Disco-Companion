@@ -59,6 +59,7 @@ export interface AppSettings {
   spoilerMode: SystemPromptMode;
   customSystemPrompt: string;
   showEnglish: boolean;
+  glossaryHighlight: boolean;
   saveDir: string;
   fallbackLogPath?: string;
   windowBounds?: {

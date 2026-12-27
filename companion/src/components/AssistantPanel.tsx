@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ChatMessage, ChatMode, GlossaryCategory, ThemeId } from '../../electron/types';
+import { stripMarkdownForNote } from '../utils/glossaryMatcher';
 
 interface AssistantPanelProps {
   theme: ThemeId;
@@ -112,7 +113,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     setSavingMsgId(msg.id);
     setTermDraft('');
     setCategoryDraft('世界观');
-    setSummaryDraft(msg.content.slice(0, 260));
+    setSummaryDraft(stripMarkdownForNote(msg.content, 280));
   };
 
   const confirmSave = () => {

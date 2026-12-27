@@ -35,6 +35,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   spoilerMode: 'moderate',
   customSystemPrompt: '',
   showEnglish: true,
+  glossaryHighlight: false,
   saveDir: '',
 };
 
@@ -89,6 +90,7 @@ export default function App() {
     fontSize: number;
   } | null>(null);
   const [glossary, setGlossary] = useState<GlossaryEntry[]>([]);
+  const [focusedGlossaryId, setFocusedGlossaryId] = useState<string | null>(null);
 
   // Persistent multi-session state (history mode)
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -398,19 +400,21 @@ export default function App() {
           );
         } else if (streamTargetRef.current?.sessionId) {
           const sid = streamTargetRef.current.sessionId;
-          setSessions((prev) =>
-            prev.map((s) =>
-              s.id === sid
-                ? {
-                    ...s,
-                    messages: s.messages.map((m) =>
-                      m.id === requestId
-                        ? { ...m, content: errText, isStreaming: false, error: true }
-                        : m,
-                    ),
-                  }
-                : s,
-            ),
+          commitSessions(
+            (prev) =>
+              prev.map((s) =>
+                s.id === sid
+                  ? {
+                      ...s,
+                      messages: s.messages.map((m) =>
+                        m.id === requestId
+                          ? { ...m, content: errText, isStreaming: false, error: true }
+                          : m,
+                      ),
+                    }
+                  : s,
+              ),
+            true,
           );
         }
         activeReqRef.current = null;
@@ -434,6 +438,7 @@ export default function App() {
       attachLiveContext,
       focusedLine,
       modStatus.activeConversation,
+      commitSessions,
     ],
   );
 
@@ -467,11 +472,13 @@ export default function App() {
         !deletedSessionIdsRef.current.has(sid) &&
         sessionsRef.current.some((s) => s.id === sid)
       ) {
-        const nextList = sessionsRef.current.map((s) =>
-          s.id === sid ? { ...s, messages: finalizeList(s.messages), updatedAt: Date.now() } : s,
+        const nextList = commitSessions(
+          (prev) =>
+            prev.map((s) =>
+              s.id === sid ? { ...s, messages: finalizeList(s.messages), updatedAt: Date.now() } : s,
+            ),
+          true,
         );
-        sessionsRef.current = nextList;
-        setSessions(nextList);
         const finished = nextList.find((s) => s.id === sid);
         if (finished) {
           void window.discoApi?.saveSession(finished);

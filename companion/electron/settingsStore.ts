@@ -55,6 +55,7 @@ export function getDefaultSettings(): AppSettings {
     spoilerMode: 'moderate',
     customSystemPrompt: '',
     showEnglish: true,
+    glossaryHighlight: false,
     saveDir: getDefaultSaveDir(),
   };
 }
@@ -111,6 +112,10 @@ export class SettingsStore {
             : 'moderate',
         customSystemPrompt:
           typeof parsed.customSystemPrompt === 'string' ? parsed.customSystemPrompt : '',
+        glossaryHighlight:
+          typeof parsed.glossaryHighlight === 'boolean'
+            ? parsed.glossaryHighlight
+            : defaults.glossaryHighlight,
         apiKey: parsed.apiKey?.trim() || defaults.apiKey,
         saveDir: parsed.saveDir?.trim() || defaults.saveDir,
       };

@@ -67,6 +67,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [spoilerMode, setSpoilerMode] = useState<SystemPromptMode>(settings.spoilerMode);
   const [customSystemPrompt, setCustomSystemPrompt] = useState(settings.customSystemPrompt);
+  const [glossaryHighlight, setGlossaryHighlight] = useState<boolean>(settings.glossaryHighlight);
   const [saveDir, setSaveDir] = useState(settings.saveDir);
 
   useEffect(() => {
@@ -76,6 +77,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setHotkey(settings.hotkey);
   }, [settings.hotkey]);
+
+  useEffect(() => {
+    setGlossaryHighlight(settings.glossaryHighlight);
+  }, [settings.glossaryHighlight]);
 
   const handleSelectTheme = (nextTheme: ThemeId) => {
     setTheme(nextTheme);
@@ -126,6 +131,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       hotkey: hotkey.trim() || 'Alt+D',
       spoilerMode,
       customSystemPrompt,
+      glossaryHighlight,
       saveDir: saveDir.trim(),
     });
 
@@ -412,6 +418,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {saveProgress
                 ? `已读取: D${saveProgress.day} ${saveProgress.timeFormatted} · ${saveProgress.areaLabel}`
                 : '尚未读取到 .ntwtf.zip 存档'}
+            </span>
+          </div>
+
+          <div className="settings-section-divider">
+            <span>额外功能</span>
+          </div>
+
+          <div className="field-row">
+            <div className="field-label">
+              <span>词条反向高亮与悬浮速查</span>
+            </div>
+            <div className="choice-row">
+              <button
+                type="button"
+                className={`choice-link ${glossaryHighlight ? 'active' : ''}`}
+                onClick={() => setGlossaryHighlight(true)}
+              >
+                开启
+              </button>
+              <button
+                type="button"
+                className={`choice-link ${!glossaryHighlight ? 'active' : ''}`}
+                onClick={() => setGlossaryHighlight(false)}
+              >
+                关闭
+              </button>
+            </div>
+            <span className="hint-text">
+              在实时对话流中自动高亮词条本已收录的名词（支持「/」或括号写别名/英文），悬停即可查看本地无剧透速查卡，点击可跳至词条本定位编辑。
             </span>
           </div>
         </div>
