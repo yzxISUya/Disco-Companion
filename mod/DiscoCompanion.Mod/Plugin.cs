@@ -9,6 +9,7 @@ using BepInEx.Unity.IL2CPP;
 using DiscoPages.Elements.Dialogue;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppInterop.Runtime.Runtime;
 using PixelCrushers.DialogueSystem;
 using UnityEngine;
 
@@ -19,7 +20,7 @@ public sealed class Plugin : BasePlugin
 {
     public const string PluginGuid = "com.discocompanion.mod";
     public const string PluginName = "Disco Companion Exporter";
-    public const string PluginVersion = "0.1.1";
+    public const string PluginVersion = "0.1.2";
 
     internal static new ManualLogSource? Log;
     internal static EventDispatcher? Dispatcher;
@@ -30,6 +31,7 @@ public sealed class Plugin : BasePlugin
     public override void Load()
     {
         Log = base.Log;
+        DisableIl2CppObjectPoolCaching();
         DialogueHooks.ResetState();
         Interlocked.Exchange(ref _shutdownStarted, 0);
 
@@ -127,6 +129,44 @@ public sealed class Plugin : BasePlugin
             nameof(DialogueHooks.PostfixOnConversationResponseMenu));
 
         Log.LogInfo($"{PluginName} v{PluginVersion} loaded ({patched}/11 hooks active). Endpoint: {endpointUrl.Value}");
+    }
+
+    private static void DisableIl2CppObjectPoolCaching()
+    {
+        try
+        {
+            // Il2CppInterop 1.4.6 only installs GarbageCollector_RunFinalizer_Patch when
+            // InjectorHelpers.Setup() is triggered by ClassInjector. Pure Harmony plugins never
+            // trigger it, so Il2CppObjectPool.Get() calls GC.ReRegisterForFinalize on objects
+            // without finalizers and later crashes GameAssembly.dll in the GC Finalizer thread.
+            Type poolType = typeof(Il2CppObjectPool);
+            MethodInfo? setter = AccessTools.PropertySetter(poolType, "DisableCaching");
+            MethodInfo? getter = AccessTools.PropertyGetter(poolType, "DisableCaching");
+
+            if (setter != null)
+            {
+                setter.Invoke(null, new object[] { true });
+            }
+            else
+            {
+                FieldInfo? field = AccessTools.Field(poolType, "<DisableCaching>k__BackingField");
+                field?.SetValue(null, true);
+            }
+
+            bool confirmed = getter != null && getter.Invoke(null, null) is bool b && b;
+            if (confirmed)
+            {
+                Log?.LogInfo("Disabled Il2CppObjectPool caching (prevents unhooked GC Finalizer crash).");
+            }
+            else
+            {
+                Log?.LogWarning("Could not confirm Il2CppObjectPool.DisableCaching == true; check Il2CppInterop version.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log?.LogWarning($"Failed to disable Il2CppObjectPool caching: {ex.Message}");
+        }
     }
 
     internal static void BeginShutdown(string reason)
