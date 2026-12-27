@@ -111,16 +111,30 @@ export default function App() {
     sessionId: string | null;
   } | null>(null);
   const sessionsRef = useRef<ChatSession[]>([]);
+  const rafFlushRef = useRef<number | null>(null);
   const deletedSessionIdsRef = useRef<Set<string>>(new Set());
   const handleStopStreamRef = useRef<() => void>(() => {});
 
-  useEffect(() => {
-    activeReqRef.current = activeRequestId;
-  }, [activeRequestId]);
-
-  useEffect(() => {
-    sessionsRef.current = sessions;
-  }, [sessions]);
+  const commitSessions = useCallback(
+    (updater: (prev: ChatSession[]) => ChatSession[], immediate = true): ChatSession[] => {
+      const next = updater(sessionsRef.current);
+      sessionsRef.current = next;
+      if (immediate) {
+        if (rafFlushRef.current !== null) {
+          cancelAnimationFrame(rafFlushRef.current);
+          rafFlushRef.current = null;
+        }
+        setSessions(next);
+      } else if (rafFlushRef.current === null) {
+        rafFlushRef.current = requestAnimationFrame(() => {
+          rafFlushRef.current = null;
+          setSessions(sessionsRef.current);
+        });
+      }
+      return next;
+    },
+    [],
+  );
 
   const effectiveTheme = previewAppearance?.theme ?? settings.theme;
   const effectiveChatMode = previewAppearance?.chatMode ?? settings.chatMode;
@@ -201,16 +215,20 @@ export default function App() {
           !deletedSessionIdsRef.current.has(sid) &&
           sessionsRef.current.some((s) => s.id === sid)
         ) {
-          const nextList = sessionsRef.current.map((s) => {
-            if (s.id !== sid) return s;
-            return {
-              ...s,
-              messages: applyToList(s.messages),
-              updatedAt: Date.now(),
-            };
-          });
-          sessionsRef.current = nextList;
-          setSessions(nextList);
+          const isFinal = Boolean(ev.done || ev.error);
+          const nextList = commitSessions(
+            (prev) =>
+              prev.map((s) =>
+                s.id === sid
+                  ? {
+                      ...s,
+                      messages: applyToList(s.messages),
+                      updatedAt: Date.now(),
+                    }
+                  : s,
+              ),
+            isFinal,
+          );
           if (ev.done) {
             const finished = nextList.find((s) => s.id === sid);
             if (finished) {
@@ -232,6 +250,10 @@ export default function App() {
     });
 
     return () => {
+      if (rafFlushRef.current !== null) {
+        cancelAnimationFrame(rafFlushRef.current);
+        rafFlushRef.current = null;
+      }
       offLine();
       offOptions();
       offStatus();
@@ -240,7 +262,7 @@ export default function App() {
       offChunk();
       offShown();
     };
-  }, []);
+  }, [commitSessions]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -361,11 +383,9 @@ export default function App() {
             createdAt: now,
             updatedAt: now,
           };
-          const nextList = [newSession, ...sessionsRef.current];
-          sessionsRef.current = nextList;
+          commitSessions((prev) => [newSession, ...prev], true);
           setActiveSessionId(targetSessionId);
           setAttachLiveContext(true);
-          setSessions(nextList);
           void api?.saveSession(newSession);
         } else {
           const updated: ChatSession = {
@@ -377,9 +397,7 @@ export default function App() {
               boundFocusId !== undefined ? boundFocusId : existing.lastFocusLineId ?? null,
             updatedAt: now,
           };
-          const nextList = [updated, ...sessionsRef.current.filter((s) => s.id !== existing.id)];
-          sessionsRef.current = nextList;
-          setSessions(nextList);
+          commitSessions((prev) => [updated, ...prev.filter((s) => s.id !== existing.id)], true);
           void api?.saveSession(updated);
         }
 
@@ -512,9 +530,7 @@ export default function App() {
     }
 
     deletedSessionIdsRef.current.add(id);
-    const nextLocal = sessionsRef.current.filter((s) => s.id !== id);
-    sessionsRef.current = nextLocal;
-    setSessions(nextLocal);
+    commitSessions((prev) => prev.filter((s) => s.id !== id), true);
 
     if (activeSessionId === id) {
       setActiveSessionId(null);
@@ -591,19 +607,30 @@ export default function App() {
     term: string,
     category: GlossaryCategory,
     summary: string,
+    id?: string,
   ) => {
+    const existing = id ? glossary.find((g) => g.id === id) : undefined;
+    const sourceLine = existing ? existing.sourceLine : focusedLine?.text;
     if (!window.discoApi) {
-      setGlossary((prev) => [
-        { id: `local_${Date.now()}`, term, category, summary, updatedAt: Date.now() },
-        ...prev,
-      ]);
+      setGlossary((prev) => {
+        if (id) {
+          return prev.map((g) =>
+            g.id === id ? { ...g, term, category, summary, updatedAt: Date.now() } : g,
+          );
+        }
+        return [
+          { id: `local_${Date.now()}`, term, category, summary, sourceLine, updatedAt: Date.now() },
+          ...prev,
+        ];
+      });
       return;
     }
     const next = await window.discoApi.upsertGlossary({
+      id,
       term,
       category,
       summary,
-      sourceLine: focusedLine?.text,
+      sourceLine,
     });
     setGlossary(next);
   };
@@ -752,9 +779,15 @@ export default function App() {
               selectedLineId={selectedLineId}
               activeConversation={modStatus.activeConversation}
               showEnglish={settings.showEnglish}
+              glossary={glossary}
+              glossaryHighlightEnabled={settings.glossaryHighlight}
               onSelectLine={(id) => {
                 setSelectedLineId(id);
                 setAttachLiveContext(true);
+              }}
+              onOpenGlossaryEntry={(entryId) => {
+                setFocusedGlossaryId(entryId);
+                setActiveTab('glossary');
               }}
               onToggleEnglish={handleToggleEnglish}
               onClearLines={handleClearLines}
@@ -782,7 +815,10 @@ export default function App() {
         ) : (
           <GlossaryPanel
             entries={glossary}
-            onUpsert={(t, c, s) => void handleUpsertGlossary(t, c, s)}
+            highlightEnabled={settings.glossaryHighlight}
+            focusedEntryId={focusedGlossaryId}
+            onClearFocusedEntry={() => setFocusedGlossaryId(null)}
+            onUpsert={(t, c, s, id) => void handleUpsertGlossary(t, c, s, id)}
             onDelete={(id) => void handleDeleteGlossary(id)}
           />
         )}

@@ -12,6 +12,54 @@ const CONTEXT_BEFORE_FOCUS = 16;
 const CONTEXT_AFTER_FOCUS = 7;
 const CONNECT_TIMEOUT_MS = 45_000;
 const STREAM_IDLE_TIMEOUT_MS = 60_000;
+const MAX_HISTORY_TURN_CHARS = 2000;
+const CHAT_MAX_TOKENS = 1800;
+const REASONER_MAX_TOKENS = 4096;
+
+const CONTINUOUS_REPEAT_RE = /([\p{L}\p{N}][^\n]{2,58}?)\1{7,}/u;
+const WORD_TOKEN_RE = /[\p{L}\p{N}_-]{3,}/gu;
+
+/**
+ * Detects pathological LLM repetition loops (e.g., "compartmentalized compartmentalized...")
+ * in the trailing window of streamed text so we can abort early and save tokens.
+ */
+export function detectRepetitionLoop(text: string): boolean {
+  if (text.length < 120) return false;
+  const tail = text.slice(-420);
+
+  // 1. Direct contiguous substring repetition (covers both CJK and Latin loops)
+  if (CONTINUOUS_REPEAT_RE.test(tail)) {
+    return true;
+  }
+
+  // 2. Dominant single-word repetition in the trailing window (covers noisy variants like
+  //    "compartmentalized / compartment / alized" oscillating together)
+  const words = tail.toLowerCase().match(WORD_TOKEN_RE);
+  if (words && words.length >= 16) {
+    const counts = new Map<string, number>();
+    let totalChars = 0;
+    for (const w of words) {
+      totalChars += w.length;
+      counts.set(w, (counts.get(w) ?? 0) + 1);
+    }
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    // Top-1 word dominates >= 12 occurrences and > 50% of tail word chars
+    const [topWord, topCount] = sorted[0];
+    if (topCount >= 12 && topWord.length * topCount >= totalChars * 0.5) {
+      return true;
+    }
+    // Top-2 oscillating tokens (e.g. "compartmentalized" + "alized") dominate > 68%
+    if (sorted.length >= 2) {
+      const topTwoCount = sorted[0][1] + sorted[1][1];
+      const topTwoChars = sorted[0][0].length * sorted[0][1] + sorted[1][0].length * sorted[1][1];
+      if (topTwoCount >= 18 && topTwoChars >= totalChars * 0.68) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 function buildSystemPrompt(settings: AppSettings, progress: SaveProgress | null): string {
   const progressBlock = progress
@@ -172,21 +220,30 @@ export class LlmClient {
         : formatDialogueContext(lines, options, req.focusLineId);
     const userPrompt = buildUserPrompt(req, contextText);
 
-    // Include up to 14 prior turns (7 Q&A pairs) from the current session for seamless follow-up questions
+    // Include up to 14 prior turns (7 Q&A pairs) from the current session, capping per-turn length
+    // so an unusually long reply can never poison or blow up subsequent follow-ups.
     const priorMessages = (req.history ?? [])
       .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim().length > 0)
       .slice(-14)
-      .map((m) => ({
-        role: m.role,
-        content:
-          m.role === 'user' && m.contextBrief
-            ? `[当时焦点台词] ${m.contextBrief}\n玩家提问：${m.content}`
-            : m.content,
-      }));
+      .map((m) => {
+        const clipped =
+          m.content.length > MAX_HISTORY_TURN_CHARS
+            ? `${m.content.slice(0, MAX_HISTORY_TURN_CHARS)}…（过长已截断）`
+            : m.content;
+        return {
+          role: m.role,
+          content:
+            m.role === 'user' && m.contextBrief
+              ? `[当时焦点台词] ${m.contextBrief}\n玩家提问：${clipped}`
+              : clipped,
+        };
+      });
 
     const controller = new AbortController();
-    let abortReason: 'manual' | 'connect_timeout' | 'idle_timeout' | null = null;
+    let abortReason: 'manual' | 'connect_timeout' | 'idle_timeout' | 'repetition_loop' | null = null;
     let timeoutHandle: NodeJS.Timeout | null = null;
+    let accumulatedContent = '';
+    let repetitionCheckCursor = 0;
 
     const resetTimer = (ms: number, reason: 'connect_timeout' | 'idle_timeout') => {
       if (timeoutHandle) clearTimeout(timeoutHandle);
@@ -228,6 +285,25 @@ export class LlmClient {
         const reasoningDelta =
           typeof delta.reasoning_content === 'string' ? delta.reasoning_content : undefined;
         if (contentDelta || reasoningDelta) {
+          if (contentDelta) {
+            accumulatedContent += contentDelta;
+            if (
+              accumulatedContent.length >= 120 &&
+              accumulatedContent.length - repetitionCheckCursor >= 32
+            ) {
+              repetitionCheckCursor = accumulatedContent.length;
+              if (detectRepetitionLoop(accumulatedContent)) {
+                abortReason = 'repetition_loop';
+                controller.abort();
+                onChunk({
+                  requestId: req.requestId,
+                  delta: '\n\n> [检测到模型输出陷入重复循环，已自动中止]',
+                  done: true,
+                });
+                return true;
+              }
+            }
+          }
           onChunk({
             requestId: req.requestId,
             delta: contentDelta,
@@ -251,9 +327,14 @@ export class LlmClient {
         ],
       };
 
-      // deepseek-reasoner ignores/rejects temperature on some endpoints; keep temperature for standard chat models
-      if (!String(body.model).includes('reasoner')) {
+      // deepseek-reasoner rejects temperature/frequency_penalty on some endpoints
+      const isReasoner = String(body.model).includes('reasoner');
+      if (isReasoner) {
+        body.max_tokens = REASONER_MAX_TOKENS;
+      } else {
         body.temperature = 0.4;
+        body.frequency_penalty = 0.15;
+        body.max_tokens = CHAT_MAX_TOKENS;
       }
 
       resetTimer(CONNECT_TIMEOUT_MS, 'connect_timeout');
@@ -293,39 +374,47 @@ export class LlmClient {
       let buffer = '';
 
       resetTimer(STREAM_IDLE_TIMEOUT_MS, 'idle_timeout');
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-        resetTimer(STREAM_IDLE_TIMEOUT_MS, 'idle_timeout');
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split(/\r?\n/);
-        buffer = events.pop() ?? '';
+          resetTimer(STREAM_IDLE_TIMEOUT_MS, 'idle_timeout');
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split(/\r?\n/);
+          buffer = events.pop() ?? '';
 
-        for (const rawLine of events) {
-          if (processSseLine(rawLine)) {
-            clearTimer();
-            return;
+          for (const rawLine of events) {
+            if (processSseLine(rawLine)) {
+              clearTimer();
+              void reader.cancel().catch(() => {});
+              return;
+            }
           }
         }
-      }
 
-      // Flush residual UTF-8 bytes and parse any final SSE line without trailing newline
-      buffer += decoder.decode();
-      if (buffer.trim()) {
-        for (const rawLine of buffer.split(/\r?\n/)) {
-          if (processSseLine(rawLine)) {
-            clearTimer();
-            return;
+        // Flush residual UTF-8 bytes and parse any final SSE line without trailing newline
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const rawLine of buffer.split(/\r?\n/)) {
+            if (processSseLine(rawLine)) {
+              clearTimer();
+              return;
+            }
           }
         }
-      }
 
-      clearTimer();
-      onChunk({ requestId: req.requestId, done: true });
+        clearTimer();
+        onChunk({ requestId: req.requestId, done: true });
+      } finally {
+        reader.releaseLock();
+      }
     } catch (err: any) {
       clearTimer();
-      if (abortReason === 'manual') {
+      if (abortReason === 'repetition_loop') {
+        // Done chunk with notice was already emitted when the loop was tripped
+        return;
+      } else if (abortReason === 'manual') {
         onChunk({ requestId: req.requestId, done: true });
       } else if (abortReason === 'connect_timeout') {
         onChunk({

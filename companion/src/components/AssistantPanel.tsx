@@ -21,6 +21,12 @@ interface AssistantPanelProps {
 }
 
 const NEAR_BOTTOM_THRESHOLD = 36;
+const REMARK_PLUGINS = [remarkGfm];
+
+const MarkdownBody = React.memo(({ content }: { content: string }) => (
+  <ReactMarkdown remarkPlugins={REMARK_PLUGINS}>{content}</ReactMarkdown>
+));
+MarkdownBody.displayName = 'MarkdownBody';
 
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   theme,
@@ -168,7 +174,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
 
                     <div className="prose">
                       {msg.content ? (
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                        <MarkdownBody content={msg.content} />
                       ) : msg.isStreaming ? (
                         <span style={{ color: 'var(--ink-muted)' }}>正在解析上下文…</span>
                       ) : null}
