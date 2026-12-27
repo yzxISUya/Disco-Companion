@@ -558,6 +558,14 @@ select {
   min-height: 0;
 }
 
+.reading-scroll-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .reading-scroll {
   flex: 1;
   overflow-y: auto;
@@ -565,6 +573,31 @@ select {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.scroll-bottom-pill {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 5;
+  border: 1px solid var(--rule-strong);
+  background: rgba(var(--modal-rgb), 0.92);
+  color: var(--ink-primary);
+  font-family: var(--font-meta);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+
+.scroll-bottom-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.app-shell[data-theme='disco'] .scroll-bottom-pill {
+  right: 6px;
 }
 
 .app-shell[data-theme='disco'] .reading-scroll {

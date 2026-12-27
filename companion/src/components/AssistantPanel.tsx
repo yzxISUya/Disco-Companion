@@ -6,6 +6,7 @@ import type { ChatMessage, ChatMode, GlossaryCategory, ThemeId } from '../../ele
 interface AssistantPanelProps {
   theme: ThemeId;
   chatMode: ChatMode;
+  sessionKey: string;
   messages: ChatMessage[];
   isStreaming: boolean;
   hasLiveLines: boolean;
@@ -18,9 +19,12 @@ interface AssistantPanelProps {
   onSaveToGlossary: (term: string, category: GlossaryCategory, summary: string) => void;
 }
 
+const NEAR_BOTTOM_THRESHOLD = 36;
+
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   theme,
   chatMode,
+  sessionKey,
   messages,
   isStreaming,
   hasLiveLines,
@@ -37,11 +41,53 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   const [termDraft, setTermDraft] = useState('');
   const [categoryDraft, setCategoryDraft] = useState<GlossaryCategory>('世界观');
   const [summaryDraft, setSummaryDraft] = useState('');
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const shouldAutoScrollRef = useRef(true);
 
+  const scrollToBottom = () => {
+    const el = listRef.current;
+    if (!el) return;
+    shouldAutoScrollRef.current = true;
+    setShowScrollBottom(false);
+    el.scrollTop = el.scrollHeight;
+  };
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance <= NEAR_BOTTOM_THRESHOLD;
+    shouldAutoScrollRef.current = nearBottom;
+    setShowScrollBottom(!nearBottom);
+  };
+
+  // Re-engage auto-scroll when switching sessions or clearing chat
   useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
+    shouldAutoScrollRef.current = true;
+    setShowScrollBottom(false);
+    const id = requestAnimationFrame(() => {
+      if (listRef.current) {
+        listRef.current.scrollTop = listRef.current.scrollHeight;
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [sessionKey]);
+
+  // Follow streaming output ONLY when user has not scrolled up to read earlier text
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (messages.length === 0) {
+      shouldAutoScrollRef.current = true;
+      setShowScrollBottom(false);
+      return;
+    }
+    if (shouldAutoScrollRef.current) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+      setShowScrollBottom(distance > NEAR_BOTTOM_THRESHOLD);
     }
   }, [messages]);
 
@@ -49,6 +95,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     const q = input.trim();
     if (!q || isStreaming) return;
     setInput('');
+    shouldAutoScrollRef.current = true;
+    setShowScrollBottom(false);
     onSendQuestion(q);
   };
 
@@ -91,7 +139,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
 
   return (
     <section className="reading-pane">
-      <div className="reading-scroll" ref={listRef}>
+      <div className="reading-scroll-wrap">
+        <div className="reading-scroll" ref={listRef} onScroll={handleListScroll}>
         {turns.length === 0 ? (
           <div className="reading-empty">
             选中上方任意台词作为焦点，在下方直接输入想问的隐喻、背景或专有名词。
@@ -185,6 +234,17 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
               </article>
             );
           })
+        )}
+        </div>
+        {showScrollBottom && (
+          <button
+            type="button"
+            className="scroll-bottom-pill"
+            onClick={scrollToBottom}
+            title="滚动到最新回复并恢复自动跟随"
+          >
+            ↓ {isStreaming ? '跟随输出' : '回到底部'}
+          </button>
         )}
       </div>
 

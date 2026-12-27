@@ -152,7 +152,6 @@ export default function App() {
         const next = [...prev, line];
         return next.length > 300 ? next.slice(-300) : next;
       });
-      setSelectedLineId(line.id);
     });
 
     const offOptions = api.onDialogueOptions((opts) => {
@@ -270,6 +269,13 @@ export default function App() {
       setDrawerOpen(false);
     }
   }, [effectiveChatMode, drawerOpen]);
+
+  // Release pinned focus automatically if the line was evicted past the 300-line buffer
+  useEffect(() => {
+    if (selectedLineId && !lines.some((l) => l.id === selectedLineId)) {
+      setSelectedLineId(null);
+    }
+  }, [lines, selectedLineId]);
 
   const focusedLine = useMemo(() => {
     if (selectedLineId) {
@@ -543,6 +549,7 @@ export default function App() {
   };
 
   const handleInjectDemo = () => {
+    setSelectedLineId(null);
     if (window.discoApi) {
       void window.discoApi.injectDemo();
       return;
@@ -750,6 +757,7 @@ export default function App() {
             <AssistantPanel
               theme={effectiveTheme}
               chatMode={effectiveChatMode}
+              sessionKey={effectiveChatMode === 'minimal' ? 'minimal' : activeSessionId ?? 'new'}
               messages={displayedMessages}
               isStreaming={isStreaming}
               hasLiveLines={lines.length > 0}

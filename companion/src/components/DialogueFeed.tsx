@@ -8,7 +8,7 @@ interface DialogueFeedProps {
   selectedLineId: string | null;
   activeConversation: string | null;
   showEnglish: boolean;
-  onSelectLine: (id: string) => void;
+  onSelectLine: (id: string | null) => void;
   onToggleEnglish: () => void;
   onClearLines: () => void;
   onInjectDemo: () => void;
@@ -39,6 +39,8 @@ function getSpeakerToneClass(speaker: string): string {
   return 'speaker-other';
 }
 
+const NEAR_BOTTOM_THRESHOLD = 28;
+
 export const DialogueFeed: React.FC<DialogueFeedProps> = ({
   theme,
   lines,
@@ -52,21 +54,56 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
   onInjectDemo,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const [isScrolledUp, setIsScrolledUp] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const shouldAutoScrollRef = useRef(true);
 
+  const latestLineId = lines[lines.length - 1]?.id ?? null;
+  const isFocusPinned =
+    Boolean(selectedLineId) &&
+    selectedLineId !== latestLineId &&
+    lines.some((l) => l.id === selectedLineId);
+
+  const handleScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance <= NEAR_BOTTOM_THRESHOLD;
+    shouldAutoScrollRef.current = nearBottom;
+    setIsScrolledUp(!nearBottom);
+  };
+
+  const jumpToLatest = () => {
+    onSelectLine(null);
+    shouldAutoScrollRef.current = true;
+    setIsScrolledUp(false);
+    requestAnimationFrame(() => {
+      if (listRef.current) {
+        listRef.current.scrollTop = listRef.current.scrollHeight;
+      }
+    });
+  };
+
+  // Reset scroll follow when lines are cleared
   useEffect(() => {
+    if (lines.length === 0) {
+      shouldAutoScrollRef.current = true;
+      setIsScrolledUp(false);
+    }
+  }, [lines.length]);
+
+  // Only auto-scroll to newest line when user is following latest and hasn't scrolled up
+  useEffect(() => {
+    if (!shouldAutoScrollRef.current || isFocusPinned) return;
     const id = requestAnimationFrame(() => {
       if (listRef.current) {
         listRef.current.scrollTop = listRef.current.scrollHeight;
       }
     });
     return () => cancelAnimationFrame(id);
-  }, [lines.length, options.length, expanded, showEnglish]);
+  }, [latestLineId, options.length, expanded, showEnglish, isFocusPinned]);
 
-  const effectiveSelectedId =
-    selectedLineId && lines.some((l) => l.id === selectedLineId)
-      ? selectedLineId
-      : lines[lines.length - 1]?.id ?? null;
+  const effectiveSelectedId = isFocusPinned ? selectedLineId : latestLineId;
 
   return (
     <section
@@ -80,6 +117,15 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
           {activeConversation && <span> · {activeConversation}</span>}
         </div>
         <div className="strip-bar-right">
+          {(isFocusPinned || isScrolledUp) && lines.length > 0 && (
+            <button
+              className="text-action confirm-link"
+              onClick={jumpToLatest}
+              title="回到最新台词并恢复自动跟随"
+            >
+              回最新
+            </button>
+          )}
           <button
             className="text-action"
             onClick={() => setExpanded((v) => !v)}
@@ -102,7 +148,7 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
         </div>
       </div>
 
-      <div className="dialogue-scroll" ref={listRef}>
+      <div className="dialogue-scroll" ref={listRef} onScroll={handleScroll}>
         {lines.length === 0 ? (
           <div className="empty-note">
             <p>进入游戏对话后，台词将自动同步于此（Esc 收起为圆形图标，Alt+D 随时切换）。</p>
@@ -125,7 +171,13 @@ export const DialogueFeed: React.FC<DialogueFeedProps> = ({
               <div
                 key={line.id}
                 className={`line-entry ${toneClass} ${isSelected ? 'selected' : ''}`}
-                onClick={() => onSelectLine(line.id)}
+                onClick={() => {
+                  if (line.id === latestLineId) {
+                    jumpToLatest();
+                  } else {
+                    onSelectLine(line.id);
+                  }
+                }}
               >
                 <div className="line-inline">
                   <span
