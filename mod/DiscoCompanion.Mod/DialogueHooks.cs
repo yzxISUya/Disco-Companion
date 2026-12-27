@@ -11,7 +11,7 @@ namespace DiscoCompanion.Mod;
 internal static class DialogueHooks
 {
     private static readonly Regex RichTextTagRegex = new(
-        @"</?(?:color|b|i|u|s|size|mark|link|sprite|align|indent|margin|voffset|cspace|font|material|nobr|noparse|page|pos|rotate|space|style|sub|sup|width|alpha|#)[=^>]*[^>]*>",
+        @"</?(?:(?:color|b|i|u|s|size|mark|link|sprite|align|indent|margin|voffset|cspace|font|material|nobr|noparse|page|pos|rotate|space|style|sub|sup|width|alpha)(?=[=\s/>])[^>]*|#[0-9a-fA-F]{3,8})>",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex MultiSpaceRegex = new(@"[ \t]{2,}", RegexOptions.Compiled);

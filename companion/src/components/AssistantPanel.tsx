@@ -46,6 +46,14 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     onSendQuestion(q);
   };
 
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
   const openSaveBox = (msg: ChatMessage) => {
     setSavingMsgId(msg.id);
     setTermDraft('');
@@ -183,12 +191,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
             placeholder="针对当前对话提问… (Enter 发送，Esc 收起)"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSubmit();
-              }
-            }}
+            onKeyDown={handleInputKeyDown}
           />
           {isStreaming ? (
             <button
@@ -221,12 +224,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
             placeholder="针对当前对话提问… (Enter 发送，Esc 收起)"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSubmit();
-              }
-            }}
+            onKeyDown={handleInputKeyDown}
           />
           {isStreaming ? (
             <button className="prompt-submit" onClick={onStopStream}>

@@ -184,6 +184,7 @@ export default function App() {
       }
 
       if (ev.done && activeReqRef.current === ev.requestId) {
+        activeReqRef.current = null;
         setActiveRequestId(null);
         streamTargetRef.current = null;
       }
@@ -275,6 +276,7 @@ export default function App() {
         .map((m) => ({ role: m.role, content: m.content }));
 
       setActiveTab('companion');
+      activeReqRef.current = requestId;
       setActiveRequestId(requestId);
 
       if (effectiveChatMode === 'minimal') {
@@ -344,6 +346,7 @@ export default function App() {
             ),
           );
         }
+        activeReqRef.current = null;
         setActiveRequestId(null);
         streamTargetRef.current = null;
         return;
@@ -360,10 +363,41 @@ export default function App() {
   );
 
   const handleStopStream = () => {
-    if (!activeRequestId) return;
-    void window.discoApi?.abortAsk(activeRequestId);
+    const reqId = activeReqRef.current ?? activeRequestId;
+    if (!reqId) return;
+    const target = streamTargetRef.current;
+
+    void window.discoApi?.abortAsk(reqId);
+    activeReqRef.current = null;
     setActiveRequestId(null);
     streamTargetRef.current = null;
+
+    const finalizeList = (list: ChatMessage[]): ChatMessage[] =>
+      list.map((m) => {
+        if (m.id !== reqId) return m;
+        const hasOutput = m.content.trim().length > 0 || Boolean(m.reasoning?.trim());
+        return {
+          ...m,
+          content: hasOutput ? m.content : '（已停止生成）',
+          error: hasOutput ? m.error : true,
+          isStreaming: false,
+        };
+      });
+
+    if (target && target.requestId === reqId && target.mode === 'minimal') {
+      setMinimalMessages((prev) => finalizeList(prev));
+    } else if (target && target.requestId === reqId && target.sessionId) {
+      const sid = target.sessionId;
+      const nextList = sessionsRef.current.map((s) =>
+        s.id === sid ? { ...s, messages: finalizeList(s.messages), updatedAt: Date.now() } : s,
+      );
+      sessionsRef.current = nextList;
+      setSessions(nextList);
+      const finished = nextList.find((s) => s.id === sid);
+      if (finished) {
+        void window.discoApi?.saveSession(finished);
+      }
+    }
   };
 
   const handleResetCurrentChat = () => {
