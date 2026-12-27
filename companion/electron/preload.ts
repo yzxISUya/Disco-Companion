@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppSettings,
   AskRequest,
+  ChatSession,
   CompanionSnapshot,
   DialogueLine,
   DialogueOption,
@@ -25,6 +26,8 @@ export interface DiscoApi {
   abortAsk: (requestId: string) => Promise<void>;
   upsertGlossary: (entry: Omit<GlossaryEntry, 'id' | 'updatedAt'> & { id?: string }) => Promise<GlossaryEntry[]>;
   deleteGlossary: (id: string) => Promise<GlossaryEntry[]>;
+  saveSession: (session: ChatSession) => Promise<ChatSession[]>;
+  deleteSession: (id: string) => Promise<ChatSession[]>;
   onDialogueLine: (cb: (line: DialogueLine) => void) => () => void;
   onDialogueOptions: (cb: (options: DialogueOption[]) => void) => () => void;
   onModStatus: (cb: (status: ModStatus) => void) => () => void;
@@ -48,6 +51,8 @@ const api: DiscoApi = {
   abortAsk: (requestId) => ipcRenderer.invoke('companion:abortAsk', requestId),
   upsertGlossary: (entry) => ipcRenderer.invoke('companion:upsertGlossary', entry),
   deleteGlossary: (id) => ipcRenderer.invoke('companion:deleteGlossary', id),
+  saveSession: (session) => ipcRenderer.invoke('companion:saveSession', session),
+  deleteSession: (id) => ipcRenderer.invoke('companion:deleteSession', id),
 
   onDialogueLine: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, line: DialogueLine) => cb(line);

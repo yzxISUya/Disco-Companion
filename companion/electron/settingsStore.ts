@@ -2,13 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
-import type { AppSettings, GlossaryEntry } from './types';
+import type { AppSettings, ChatSession, GlossaryEntry } from './types';
 
 function readEnvFallbackApiKey(): string {
   if (process.env.DEEPSEEK_API_KEY) return process.env.DEEPSEEK_API_KEY.trim();
   if (process.env.OPENAI_API_KEY) return process.env.OPENAI_API_KEY.trim();
 
-  // Check optional local .env files without requiring dotenv package
   const candidates = [
     path.resolve(process.cwd(), '.env'),
     path.resolve(process.cwd(), '..', '.env'),
@@ -46,6 +45,7 @@ export function getDefaultSettings(): AppSettings {
     model: 'deepseek-chat',
     hotkey: 'Alt+D',
     theme: 'disco',
+    chatMode: 'history',
     bgAlpha: 0.72,
     port: 17890,
     spoilerMode: 'moderate',
@@ -57,16 +57,20 @@ export function getDefaultSettings(): AppSettings {
 export class SettingsStore {
   private readonly settingsPath: string;
   private readonly glossaryPath: string;
+  private readonly sessionsPath: string;
   private settings: AppSettings;
   private glossary: GlossaryEntry[];
+  private sessions: ChatSession[];
 
   constructor() {
     const userData = app.getPath('userData');
     fs.mkdirSync(userData, { recursive: true });
     this.settingsPath = path.join(userData, 'settings.json');
     this.glossaryPath = path.join(userData, 'glossary.json');
+    this.sessionsPath = path.join(userData, 'sessions.json');
     this.settings = this.loadSettings();
     this.glossary = this.loadGlossary();
+    this.sessions = this.loadSessions();
   }
 
   private loadSettings(): AppSettings {
@@ -78,7 +82,11 @@ export class SettingsStore {
         ...defaults,
         ...parsed,
         theme: parsed.theme === 'mono' ? 'mono' : 'disco',
-        bgAlpha: typeof parsed.bgAlpha === 'number' ? Math.min(0.95, Math.max(0.1, parsed.bgAlpha)) : defaults.bgAlpha,
+        chatMode: parsed.chatMode === 'minimal' ? 'minimal' : 'history',
+        bgAlpha:
+          typeof parsed.bgAlpha === 'number'
+            ? Math.min(0.95, Math.max(0.1, parsed.bgAlpha))
+            : defaults.bgAlpha,
         apiKey: parsed.apiKey?.trim() || defaults.apiKey,
         saveDir: parsed.saveDir?.trim() || defaults.saveDir,
       };
@@ -92,6 +100,24 @@ export class SettingsStore {
       if (!fs.existsSync(this.glossaryPath)) return [];
       const parsed = JSON.parse(fs.readFileSync(this.glossaryPath, 'utf-8'));
       return Array.isArray(parsed) ? (parsed as GlossaryEntry[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private loadSessions(): ChatSession[] {
+    try {
+      if (!fs.existsSync(this.sessionsPath)) return [];
+      const parsed = JSON.parse(fs.readFileSync(this.sessionsPath, 'utf-8'));
+      if (!Array.isArray(parsed)) return [];
+      // Normalize any interrupted streaming flags from previous app exit
+      return (parsed as ChatSession[])
+        .filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages))
+        .map((s) => ({
+          ...s,
+          messages: s.messages.map((m) => ({ ...m, isStreaming: false })),
+        }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
     } catch {
       return [];
     }
@@ -114,7 +140,9 @@ export class SettingsStore {
     return [...this.glossary];
   }
 
-  upsertGlossaryEntry(entry: Omit<GlossaryEntry, 'id' | 'updatedAt'> & { id?: string }): GlossaryEntry[] {
+  upsertGlossaryEntry(
+    entry: Omit<GlossaryEntry, 'id' | 'updatedAt'> & { id?: string },
+  ): GlossaryEntry[] {
     const now = Date.now();
     const normalizedTerm = entry.term.trim();
     if (!normalizedTerm) return this.getGlossary();
@@ -124,7 +152,10 @@ export class SettingsStore {
     );
 
     const record: GlossaryEntry = {
-      id: existingIdx >= 0 ? this.glossary[existingIdx].id : `term_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      id:
+        existingIdx >= 0
+          ? this.glossary[existingIdx].id
+          : `term_${now}_${Math.random().toString(36).slice(2, 7)}`,
       term: normalizedTerm,
       category: entry.category,
       summary: entry.summary.trim(),
@@ -145,6 +176,35 @@ export class SettingsStore {
     this.glossary = this.glossary.filter((g) => g.id !== id);
     this.persistJson(this.glossaryPath, this.glossary);
     return this.getGlossary();
+  }
+
+  getSessions(): ChatSession[] {
+    return this.sessions.map((s) => ({ ...s, messages: [...s.messages] }));
+  }
+
+  saveSession(session: ChatSession): ChatSession[] {
+    const clean: ChatSession = {
+      ...session,
+      messages: session.messages.map((m) => ({ ...m, isStreaming: false })),
+    };
+    const idx = this.sessions.findIndex((s) => s.id === clean.id);
+    if (idx >= 0) {
+      this.sessions[idx] = clean;
+    } else {
+      this.sessions.unshift(clean);
+    }
+    this.sessions.sort((a, b) => b.updatedAt - a.updatedAt);
+    if (this.sessions.length > 100) {
+      this.sessions = this.sessions.slice(0, 100);
+    }
+    this.persistJson(this.sessionsPath, this.sessions);
+    return this.getSessions();
+  }
+
+  deleteSession(id: string): ChatSession[] {
+    this.sessions = this.sessions.filter((s) => s.id !== id);
+    this.persistJson(this.sessionsPath, this.sessions);
+    return this.getSessions();
   }
 
   private persistJson(filePath: string, data: unknown): void {

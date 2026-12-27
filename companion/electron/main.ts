@@ -13,7 +13,13 @@ import { LlmClient } from './llmClient';
 import { DialogueReceiver, getDefaultFallbackJsonlPath } from './receiver';
 import { SaveWatcher } from './saveWatcher';
 import { SettingsStore } from './settingsStore';
-import type { AppSettings, AskRequest, CompanionSnapshot, GlossaryEntry } from './types';
+import type {
+  AppSettings,
+  AskRequest,
+  ChatSession,
+  CompanionSnapshot,
+  GlossaryEntry,
+} from './types';
 
 let mainWindow: BrowserWindow | null = null;
 let orbWindow: BrowserWindow | null = null;
@@ -257,6 +263,7 @@ function registerIpcHandlers(): void {
       saveProgress: saveWatcher.getLatest(),
       settings: store.getSettings(),
       glossary: store.getGlossary(),
+      sessions: store.getSessions(),
     };
   });
 
@@ -330,6 +337,14 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('companion:deleteGlossary', (_event, id: string) => {
     return store.deleteGlossaryEntry(id);
+  });
+
+  ipcMain.handle('companion:saveSession', (_event, session: ChatSession) => {
+    return store.saveSession(session);
+  });
+
+  ipcMain.handle('companion:deleteSession', (_event, id: string) => {
+    return store.deleteSession(id);
   });
 }
 

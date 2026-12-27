@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import type { AppSettings, SaveProgress, ThemeId } from '../../electron/types';
+import type { AppSettings, ChatMode, SaveProgress, ThemeId } from '../../electron/types';
 
 interface SettingsModalProps {
   settings: AppSettings;
   saveProgress: SaveProgress | null;
-  onPreviewTheme: (theme: ThemeId, bgAlpha: number) => void;
+  onPreviewAppearance: (theme: ThemeId, chatMode: ChatMode, bgAlpha: number) => void;
   onSave: (patch: Partial<AppSettings>) => void;
   onRefreshSave: () => void;
   onClose: () => void;
@@ -15,15 +15,21 @@ const THEMES: Array<{ id: ThemeId; name: string; desc: string }> = [
   { id: 'mono', name: '黑白极简', desc: '纯黑高透明浮层 · 彻底零彩色、零装饰' },
 ];
 
+const CHAT_MODES: Array<{ id: ChatMode; name: string; desc: string }> = [
+  { id: 'history', name: '历史对话', desc: '带左侧抽屉历史边栏，自动本地保存多会话，支持新建与回看' },
+  { id: 'minimal', name: '极简对话', desc: '仅保留当前临时对话，无侧边栏；关闭或清屏后不保存（不删旧历史）' },
+];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   saveProgress,
-  onPreviewTheme,
+  onPreviewAppearance,
   onSave,
   onRefreshSave,
   onClose,
 }) => {
   const [theme, setTheme] = useState<ThemeId>(settings.theme);
+  const [chatMode, setChatMode] = useState<ChatMode>(settings.chatMode);
   const [bgAlpha, setBgAlpha] = useState<number>(settings.bgAlpha);
   const [apiBaseUrl, setApiBaseUrl] = useState(settings.apiBaseUrl);
   const [apiKey, setApiKey] = useState(settings.apiKey);
@@ -35,22 +41,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSelectTheme = (nextTheme: ThemeId) => {
     setTheme(nextTheme);
-    onPreviewTheme(nextTheme, bgAlpha);
+    onPreviewAppearance(nextTheme, chatMode, bgAlpha);
+  };
+
+  const handleSelectChatMode = (nextMode: ChatMode) => {
+    setChatMode(nextMode);
+    onPreviewAppearance(theme, nextMode, bgAlpha);
   };
 
   const handleAlphaChange = (nextAlpha: number) => {
     setBgAlpha(nextAlpha);
-    onPreviewTheme(theme, nextAlpha);
+    onPreviewAppearance(theme, chatMode, nextAlpha);
   };
 
   const handleCancel = () => {
-    onPreviewTheme(settings.theme, settings.bgAlpha);
+    onPreviewAppearance(settings.theme, settings.chatMode, settings.bgAlpha);
     onClose();
   };
 
   const handleConfirm = () => {
     onSave({
       theme,
+      chatMode,
       bgAlpha,
       apiBaseUrl: apiBaseUrl.trim() || 'https://api.deepseek.com/v1',
       apiKey: apiKey.trim(),
@@ -74,7 +86,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <div className="sheet-form">
         <div className="field-row">
           <div className="field-label">
-            <span>界面样式（顶栏也可一键切换）</span>
+            <span>主题风格（顶栏也可一键切换）</span>
           </div>
           <div className="choice-row">
             {THEMES.map((t) => (
@@ -89,6 +101,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             ))}
           </div>
           <span className="hint-text">{THEMES.find((t) => t.id === theme)?.desc}</span>
+        </div>
+
+        <div className="field-row">
+          <div className="field-label">
+            <span>界面样式</span>
+          </div>
+          <div className="choice-row">
+            {CHAT_MODES.map((m) => (
+              <button
+                key={m.id}
+                className={`choice-link ${chatMode === m.id ? 'active' : ''}`}
+                onClick={() => handleSelectChatMode(m.id)}
+                title={m.desc}
+              >
+                {m.name}
+              </button>
+            ))}
+          </div>
+          <span className="hint-text">{CHAT_MODES.find((m) => m.id === chatMode)?.desc}</span>
         </div>
 
         <div className="field-row">

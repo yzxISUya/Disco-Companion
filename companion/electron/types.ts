@@ -1,4 +1,5 @@
 export type ThemeId = 'disco' | 'mono';
+export type ChatMode = 'history' | 'minimal';
 
 export interface DialogueLine {
   id: string;
@@ -46,6 +47,7 @@ export interface AppSettings {
   model: string;
   hotkey: string;
   theme: ThemeId;
+  chatMode: ChatMode;
   bgAlpha: number;
   port: number;
   spoilerMode: 'moderate' | 'strict';
@@ -74,10 +76,34 @@ export interface GlossaryEntry {
   updatedAt: number;
 }
 
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  reasoning?: string;
+  isStreaming?: boolean;
+  error?: boolean;
+  timestamp: number;
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ConversationTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AskRequest {
   requestId: string;
   question: string;
   focusLineId?: string | null;
+  history?: ConversationTurn[];
 }
 
 export interface StreamChunkEvent {
@@ -103,4 +129,5 @@ export interface CompanionSnapshot {
   saveProgress: SaveProgress | null;
   settings: AppSettings;
   glossary: GlossaryEntry[];
+  sessions: ChatSession[];
 }

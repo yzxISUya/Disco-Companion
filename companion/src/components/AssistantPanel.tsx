@@ -1,37 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { GlossaryCategory, ThemeId } from '../../electron/types';
-
-export interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  reasoning?: string;
-  isStreaming?: boolean;
-  error?: boolean;
-  timestamp: number;
-}
+import type { ChatMessage, ChatMode, GlossaryCategory, ThemeId } from '../../electron/types';
 
 interface AssistantPanelProps {
   theme: ThemeId;
+  chatMode: ChatMode;
   messages: ChatMessage[];
   isStreaming: boolean;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   onSendQuestion: (question: string) => void;
   onStopStream: () => void;
-  onClearChat: () => void;
+  onResetCurrentChat: () => void;
   onSaveToGlossary: (term: string, category: GlossaryCategory, summary: string) => void;
 }
 
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   theme,
+  chatMode,
   messages,
   isStreaming,
   inputRef,
   onSendQuestion,
   onStopStream,
-  onClearChat,
+  onResetCurrentChat,
   onSaveToGlossary,
 }) => {
   const [input, setInput] = useState('');
@@ -125,8 +117,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
                             记入词条
                           </button>
                           {turn.id === turns[turns.length - 1].id && (
-                            <button className="text-action" onClick={onClearChat}>
-                              清屏
+                            <button className="text-action" onClick={onResetCurrentChat}>
+                              {chatMode === 'history' ? '新对话' : '清屏'}
                             </button>
                           )}
                         </div>

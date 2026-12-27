@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppSettings,
+  ChatMessage,
+  ChatMode,
+  ChatSession,
   DialogueLine,
   DialogueOption,
   GlossaryCategory,
@@ -9,10 +12,11 @@ import type {
   SaveProgress,
   ThemeId,
 } from '../electron/types';
-import { AssistantPanel, type ChatMessage } from './components/AssistantPanel';
+import { AssistantPanel } from './components/AssistantPanel';
 import { DialogueFeed } from './components/DialogueFeed';
 import { DiscoTapeChrome } from './components/DiscoTapeChrome';
 import { GlossaryPanel } from './components/GlossaryPanel';
+import { HistoryDrawer } from './components/HistoryDrawer';
 import { SettingsModal } from './components/SettingsModal';
 
 const FALLBACK_SETTINGS: AppSettings = {
@@ -21,12 +25,19 @@ const FALLBACK_SETTINGS: AppSettings = {
   model: 'deepseek-chat',
   hotkey: 'Alt+D',
   theme: 'disco',
+  chatMode: 'history',
   bgAlpha: 0.72,
   port: 17890,
   spoilerMode: 'moderate',
   showEnglish: true,
   saveDir: '',
 };
+
+function makeSessionTitle(firstQuestion: string): string {
+  const clean = firstQuestion.replace(/\s+/g, ' ').trim();
+  if (clean.length <= 20) return clean || '新对话';
+  return `${clean.slice(0, 20)}…`;
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'companion' | 'glossary'>('companion');
@@ -42,23 +53,43 @@ export default function App() {
   });
   const [saveProgress, setSaveProgress] = useState<SaveProgress | null>(null);
   const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
-  const [previewStyle, setPreviewStyle] = useState<{ theme: ThemeId; bgAlpha: number } | null>(
-    null,
-  );
+  const [previewAppearance, setPreviewAppearance] = useState<{
+    theme: ThemeId;
+    chatMode: ChatMode;
+    bgAlpha: number;
+  } | null>(null);
   const [glossary, setGlossary] = useState<GlossaryEntry[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  // Persistent multi-session state (history mode)
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  // Ephemeral in-memory state (minimal mode — never saved to disk)
+  const [minimalMessages, setMinimalMessages] = useState<ChatMessage[]>([]);
+
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const activeReqRef = useRef<string | null>(null);
+  const streamTargetRef = useRef<{
+    requestId: string;
+    mode: ChatMode;
+    sessionId: string | null;
+  } | null>(null);
+  const sessionsRef = useRef<ChatSession[]>([]);
 
   useEffect(() => {
     activeReqRef.current = activeRequestId;
   }, [activeRequestId]);
 
-  const effectiveTheme = previewStyle?.theme ?? settings.theme;
-  const effectiveBgAlpha = previewStyle?.bgAlpha ?? settings.bgAlpha;
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
+  const effectiveTheme = previewAppearance?.theme ?? settings.theme;
+  const effectiveChatMode = previewAppearance?.chatMode ?? settings.chatMode;
+  const effectiveBgAlpha = previewAppearance?.bgAlpha ?? settings.bgAlpha;
 
   useEffect(() => {
     const api = window.discoApi;
@@ -71,6 +102,11 @@ export default function App() {
       setSaveProgress(snap.saveProgress);
       setSettings(snap.settings);
       setGlossary(snap.glossary);
+      sessionsRef.current = snap.sessions;
+      setSessions(snap.sessions);
+      if (snap.sessions.length > 0) {
+        setActiveSessionId(snap.sessions[0].id);
+      }
     });
 
     const offLine = api.onDialogueLine((line) => {
@@ -98,8 +134,9 @@ export default function App() {
     });
 
     const offChunk = api.onStreamChunk((ev) => {
-      setMessages((prev) =>
-        prev.map((m) => {
+      const target = streamTargetRef.current;
+      const applyToList = (list: ChatMessage[]): ChatMessage[] =>
+        list.map((m) => {
           if (m.id !== ev.requestId) return m;
           if (ev.error) {
             return {
@@ -115,10 +152,33 @@ export default function App() {
             reasoning: ev.reasoningDelta ? (m.reasoning ?? '') + ev.reasoningDelta : m.reasoning,
             isStreaming: !ev.done,
           };
-        }),
-      );
+        });
+
+      if (target && target.requestId === ev.requestId && target.mode === 'minimal') {
+        setMinimalMessages((prev) => applyToList(prev));
+      } else if (target && target.requestId === ev.requestId && target.sessionId) {
+        const sid = target.sessionId;
+        const nextList = sessionsRef.current.map((s) => {
+          if (s.id !== sid) return s;
+          return {
+            ...s,
+            messages: applyToList(s.messages),
+            updatedAt: Date.now(),
+          };
+        });
+        sessionsRef.current = nextList;
+        setSessions(nextList);
+        if (ev.done) {
+          const finished = nextList.find((s) => s.id === sid);
+          if (finished) {
+            void window.discoApi?.saveSession(finished);
+          }
+        }
+      }
+
       if (ev.done && activeReqRef.current === ev.requestId) {
         setActiveRequestId(null);
+        streamTargetRef.current = null;
       }
     });
 
@@ -141,15 +201,26 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (settingsOpen) {
-        setPreviewStyle(null);
+        setPreviewAppearance(null);
         setSettingsOpen(false);
+        return;
+      }
+      if (drawerOpen) {
+        setDrawerOpen(false);
         return;
       }
       void window.discoApi?.hideWindow();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen]);
+  }, [settingsOpen, drawerOpen]);
+
+  // Close drawer automatically if user switches to minimal mode
+  useEffect(() => {
+    if (effectiveChatMode === 'minimal' && drawerOpen) {
+      setDrawerOpen(false);
+    }
+  }, [effectiveChatMode, drawerOpen]);
 
   const focusedLine = useMemo(() => {
     if (selectedLineId) {
@@ -159,46 +230,115 @@ export default function App() {
     return lines[lines.length - 1] ?? null;
   }, [lines, selectedLineId]);
 
+  const activeSession = useMemo(() => {
+    if (!activeSessionId) return null;
+    return sessions.find((s) => s.id === activeSessionId) ?? null;
+  }, [sessions, activeSessionId]);
+
+  const displayedMessages = useMemo(() => {
+    if (effectiveChatMode === 'minimal') return minimalMessages;
+    return activeSession?.messages ?? [];
+  }, [effectiveChatMode, minimalMessages, activeSession]);
+
   const handleAsk = useCallback(
     (question: string) => {
       const api = window.discoApi;
       const trimmed = question.trim();
       if (!trimmed || activeReqRef.current) return;
 
-      const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const now = Date.now();
+      const requestId = `req_${now}_${Math.random().toString(36).slice(2, 6)}`;
+      const userMsg: ChatMessage = {
+        id: `u_${requestId}`,
+        role: 'user',
+        content: trimmed,
+        timestamp: now,
+      };
+      const assistantMsg: ChatMessage = {
+        id: requestId,
+        role: 'assistant',
+        content: '',
+        isStreaming: true,
+        timestamp: now,
+      };
+
+      // Extract clean prior turns for multi-turn conversation continuity in BOTH modes
+      const priorHistory = displayedMessages
+        .filter((m) => !m.error && !m.isStreaming && m.content.trim().length > 0)
+        .map((m) => ({ role: m.role, content: m.content }));
+
       setActiveTab('companion');
       setActiveRequestId(requestId);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `u_${requestId}`,
-          role: 'user',
-          content: trimmed,
-          timestamp: Date.now(),
-        },
-        {
-          id: requestId,
-          role: 'assistant',
-          content: '',
-          isStreaming: true,
-          timestamp: Date.now(),
-        },
-      ]);
+
+      if (effectiveChatMode === 'minimal') {
+        streamTargetRef.current = { requestId, mode: 'minimal', sessionId: null };
+        setMinimalMessages((prev) => [...prev, userMsg, assistantMsg]);
+      } else {
+        let targetSessionId = activeSessionId;
+        const existing = targetSessionId
+          ? sessionsRef.current.find((s) => s.id === targetSessionId)
+          : undefined;
+
+        if (!existing) {
+          targetSessionId = `sess_${now}_${Math.random().toString(36).slice(2, 6)}`;
+          const newSession: ChatSession = {
+            id: targetSessionId,
+            title: makeSessionTitle(trimmed),
+            messages: [userMsg, assistantMsg],
+            createdAt: now,
+            updatedAt: now,
+          };
+          const nextList = [newSession, ...sessionsRef.current];
+          sessionsRef.current = nextList;
+          setActiveSessionId(targetSessionId);
+          setSessions(nextList);
+          void api?.saveSession(newSession);
+        } else {
+          const updated: ChatSession = {
+            ...existing,
+            messages: [...existing.messages, userMsg, assistantMsg],
+            updatedAt: now,
+          };
+          const nextList = [updated, ...sessionsRef.current.filter((s) => s.id !== existing.id)];
+          sessionsRef.current = nextList;
+          setSessions(nextList);
+          void api?.saveSession(updated);
+        }
+
+        streamTargetRef.current = {
+          requestId,
+          mode: 'history',
+          sessionId: targetSessionId,
+        };
+      }
 
       if (!api) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === requestId
-              ? {
-                  ...m,
-                  content: '当前为浏览器预览模式，请通过 Electron 窗口运行以调用 DeepSeek API。',
-                  isStreaming: false,
-                  error: true,
-                }
-              : m,
-          ),
-        );
+        const errText = '当前为浏览器预览模式，请通过 Electron 窗口运行以调用 DeepSeek API。';
+        if (effectiveChatMode === 'minimal') {
+          setMinimalMessages((prev) =>
+            prev.map((m) =>
+              m.id === requestId ? { ...m, content: errText, isStreaming: false, error: true } : m,
+            ),
+          );
+        } else if (streamTargetRef.current?.sessionId) {
+          const sid = streamTargetRef.current.sessionId;
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === sid
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === requestId
+                        ? { ...m, content: errText, isStreaming: false, error: true }
+                        : m,
+                    ),
+                  }
+                : s,
+            ),
+          );
+        }
         setActiveRequestId(null);
+        streamTargetRef.current = null;
         return;
       }
 
@@ -206,19 +346,46 @@ export default function App() {
         requestId,
         question: trimmed,
         focusLineId: focusedLine?.id ?? null,
+        history: priorHistory,
       });
     },
-    [focusedLine],
+    [displayedMessages, effectiveChatMode, activeSessionId, focusedLine],
   );
 
   const handleStopStream = () => {
     if (!activeRequestId) return;
     void window.discoApi?.abortAsk(activeRequestId);
     setActiveRequestId(null);
+    streamTargetRef.current = null;
+  };
+
+  const handleResetCurrentChat = () => {
+    if (activeRequestId) {
+      handleStopStream();
+    }
+    if (effectiveChatMode === 'minimal') {
+      setMinimalMessages([]);
+    } else {
+      setActiveSessionId(null);
+      setTimeout(() => inputRef.current?.focus(), 40);
+    }
+  };
+
+  const handleDeleteSession = async (id: string) => {
+    if (activeSessionId === id) {
+      setActiveSessionId(null);
+    }
+    if (!window.discoApi) {
+      setSessions((prev) => prev.filter((s) => s.id !== id));
+      return;
+    }
+    const next = await window.discoApi.deleteSession(id);
+    sessionsRef.current = next;
+    setSessions(next);
   };
 
   const handleSaveSettings = async (patch: Partial<AppSettings>) => {
-    setPreviewStyle(null);
+    setPreviewAppearance(null);
     if (!window.discoApi) {
       setSettings((s) => ({ ...s, ...patch }));
       return;
@@ -317,18 +484,32 @@ export default function App() {
 
       <div className="app-content">
         <header className="masthead">
-          <div
-            className="masthead-meta"
-            title={`端口 127.0.0.1:${modStatus.port}${saveProgress ? ` · ${saveProgress.saveFileName}` : ''}`}
-          >
-            <span className={`masthead-state ${modStatus.connected ? 'live' : ''}`}>
-              {modStatus.connected ? 'LIVE' : 'WAIT'}
-            </span>
-            {saveProgress && (
-              <span>
-                D{saveProgress.day} {saveProgress.timeFormatted} · {saveProgress.areaLabel}
-              </span>
+          <div className="masthead-left">
+            {effectiveChatMode === 'history' && (
+              <>
+                <button
+                  className={`nav-link drawer-trigger ${drawerOpen ? 'active' : ''}`}
+                  onClick={() => setDrawerOpen((v) => !v)}
+                  title="展开 / 收起历史对话侧边栏"
+                >
+                  历史
+                </button>
+                <span className="nav-sep">·</span>
+              </>
             )}
+            <div
+              className="masthead-meta"
+              title={`端口 127.0.0.1:${modStatus.port}${saveProgress ? ` · ${saveProgress.saveFileName}` : ''}`}
+            >
+              <span className={`masthead-state ${modStatus.connected ? 'live' : ''}`}>
+                {modStatus.connected ? 'LIVE' : 'WAIT'}
+              </span>
+              {saveProgress && (
+                <span>
+                  D{saveProgress.day} {saveProgress.timeFormatted} · {saveProgress.areaLabel}
+                </span>
+              )}
+            </div>
           </div>
 
           <nav className="masthead-nav">
@@ -348,7 +529,7 @@ export default function App() {
             <button
               className="nav-link"
               onClick={handleToggleTheme}
-              title="点击切换主题：原版纸带 ↔ 黑白极简"
+              title="点击切换主题风格：原版纸带 ↔ 黑白极简"
             >
               {effectiveTheme === 'disco' ? '原版' : '黑白'}
             </button>
@@ -386,12 +567,13 @@ export default function App() {
 
             <AssistantPanel
               theme={effectiveTheme}
-              messages={messages}
+              chatMode={effectiveChatMode}
+              messages={displayedMessages}
               isStreaming={isStreaming}
               inputRef={inputRef}
               onSendQuestion={handleAsk}
               onStopStream={handleStopStream}
-              onClearChat={() => setMessages([])}
+              onResetCurrentChat={handleResetCurrentChat}
               onSaveToGlossary={(t, c, s) => void handleUpsertGlossary(t, c, s)}
             />
           </main>
@@ -404,17 +586,37 @@ export default function App() {
         )}
       </div>
 
+      {drawerOpen && effectiveChatMode === 'history' && (
+        <HistoryDrawer
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          onSelectSession={(id) => {
+            setActiveSessionId(id);
+            setActiveTab('companion');
+          }}
+          onNewSession={() => {
+            setActiveSessionId(null);
+            setActiveTab('companion');
+            setTimeout(() => inputRef.current?.focus(), 40);
+          }}
+          onDeleteSession={(id) => void handleDeleteSession(id)}
+          onClose={() => setDrawerOpen(false)}
+        />
+      )}
+
       {settingsOpen && (
         <SettingsModal
           settings={settings}
           saveProgress={saveProgress}
-          onPreviewTheme={(theme, bgAlpha) => setPreviewStyle({ theme, bgAlpha })}
+          onPreviewAppearance={(theme, chatMode, bgAlpha) =>
+            setPreviewAppearance({ theme, chatMode, bgAlpha })
+          }
           onSave={(patch) => void handleSaveSettings(patch)}
           onRefreshSave={() => {
             void window.discoApi?.refreshSave().then((p) => setSaveProgress(p));
           }}
           onClose={() => {
-            setPreviewStyle(null);
+            setPreviewAppearance(null);
             setSettingsOpen(false);
           }}
         />

@@ -133,6 +133,12 @@ export class LlmClient {
     const contextText = formatDialogueContext(lines, options, req.focusLineId, options.length > 0);
     const userPrompt = buildUserPrompt(req, contextText);
 
+    // Include up to 14 prior turns (7 Q&A pairs) from the current session for seamless follow-up questions
+    const priorMessages = (req.history ?? [])
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim().length > 0)
+      .slice(-14)
+      .map((m) => ({ role: m.role, content: m.content }));
+
     const controller = new AbortController();
     this.activeControllers.set(req.requestId, controller);
 
@@ -142,6 +148,7 @@ export class LlmClient {
         stream: true,
         messages: [
           { role: 'system', content: systemPrompt },
+          ...priorMessages,
           { role: 'user', content: userPrompt },
         ],
       };
