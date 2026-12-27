@@ -1,0 +1,107 @@
+export interface DialogueLine {
+  id: string;
+  kind: 'dialogue' | 'annotation';
+  conversationId?: number | null;
+  entryId?: number | null;
+  conversationTitle?: string | null;
+  speaker: string;
+  speakerColor?: string | null;
+  text: string;
+  englishText?: string | null;
+  comments?: string | null;
+  checkText?: string | null;
+  checkSuccess?: boolean | null;
+  checkSkill?: string | null;
+  language?: string | null;
+  timestamp: number;
+}
+
+export interface DialogueOption {
+  index: number;
+  text: string;
+  englishText?: string | null;
+  enabled: boolean;
+}
+
+export interface SaveProgress {
+  saveFileName: string;
+  updatedAt: number;
+  areaId: string;
+  areaLabel: string;
+  day: number;
+  timeFormatted: string;
+  isKimInParty: boolean;
+  lastActiveTask?: string | null;
+  activeTasks: string[];
+  completedTaskCount: number;
+  activeThoughts: string[];
+  topSkills: Array<{ key: string; name: string; value: number }>;
+}
+
+export type ThemeId = 'tape' | 'mono' | 'casefile';
+
+export interface AppSettings {
+  apiBaseUrl: string;
+  apiKey: string;
+  model: string;
+  hotkey: string;
+  theme: ThemeId;
+  bgAlpha: number;
+  opacity: number;
+  port: number;
+  spoilerMode: 'moderate' | 'strict';
+  showEnglish: boolean;
+  saveDir: string;
+  windowBounds?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+}
+
+export type GlossaryCategory = '世界观' | '政治/哲学' | '派系/人物' | '其他';
+
+export interface GlossaryEntry {
+  id: string;
+  term: string;
+  category: GlossaryCategory;
+  summary: string;
+  sourceLine?: string;
+  updatedAt: number;
+}
+
+export type QuickActionType = 'metaphor' | 'lore' | 'plain' | 'options' | 'custom';
+
+export interface AskRequest {
+  requestId: string;
+  actionType: QuickActionType;
+  question?: string;
+  focusLineId?: string | null;
+  includeOptions?: boolean;
+}
+
+export interface StreamChunkEvent {
+  requestId: string;
+  delta?: string;
+  reasoningDelta?: string;
+  done?: boolean;
+  error?: string;
+}
+
+export interface ModStatus {
+  connected: boolean;
+  lastSeenAt: number | null;
+  modVersion: string | null;
+  port: number;
+  activeConversation: string | null;
+}
+
+export interface CompanionSnapshot {
+  lines: DialogueLine[];
+  options: DialogueOption[];
+  modStatus: ModStatus;
+  saveProgress: SaveProgress | null;
+  settings: AppSettings;
+  glossary: GlossaryEntry[];
+}

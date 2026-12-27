@@ -1,0 +1,343 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import type { DialogueLine, DialogueOption, ModStatus } from './types';
+
+const MAX_LINES = 300;
+const MOD_TIMEOUT_MS = 25_000;
+
+export interface ReceiverCallbacks {
+  onLine: (line: DialogueLine) => void;
+  onOptions: (options: DialogueOption[]) => void;
+  onStatusChange: (status: ModStatus) => void;
+}
+
+export class DialogueReceiver {
+  private server: http.Server | null = null;
+  private port: number;
+  private lines: DialogueLine[] = [];
+  private options: DialogueOption[] = [];
+  private lastSeenAt: number | null = null;
+  private modVersion: string | null = null;
+  private activeConversation: string | null = null;
+  private seq = 0;
+  private statusTimer: NodeJS.Timeout | null = null;
+  private lastReportedConnected = false;
+  private readonly callbacks: ReceiverCallbacks;
+
+  constructor(port: number, callbacks: ReceiverCallbacks) {
+    this.port = port;
+    this.callbacks = callbacks;
+  }
+
+  start(): Promise<void> {
+    this.stop();
+    return new Promise((resolve, reject) => {
+      const server = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+        if (req.method === 'GET' && req.url === '/health') {
+          res.writeHead(200);
+          res.end(
+            JSON.stringify({
+              ok: true,
+              status: this.getStatus(),
+              lineCount: this.lines.length,
+              optionCount: this.options.length,
+            }),
+          );
+          return;
+        }
+
+        if (req.method === 'POST' && req.url === '/events') {
+          const chunks: Buffer[] = [];
+          let totalBytes = 0;
+          req.on('data', (chunk: Buffer) => {
+            totalBytes += chunk.length;
+            if (totalBytes <= 512 * 1024) {
+              chunks.push(chunk);
+            }
+          });
+          req.on('end', () => {
+            try {
+              const body = Buffer.concat(chunks).toString('utf-8');
+              const payload = JSON.parse(body) as Record<string, any>;
+              this.handleEvent(payload);
+              res.writeHead(200);
+              res.end('{"ok":true}');
+            } catch (err) {
+              res.writeHead(400);
+              res.end(JSON.stringify({ ok: false, error: String(err) }));
+            }
+          });
+          return;
+        }
+
+        res.writeHead(404);
+        res.end('{"ok":false,"error":"Not found"}');
+      });
+
+      server.on('error', (err) => {
+        reject(err);
+      });
+
+      server.listen(this.port, '127.0.0.1', () => {
+        this.server = server;
+        this.statusTimer = setInterval(() => {
+          const connected = this.isModConnected();
+          if (connected !== this.lastReportedConnected) {
+            this.lastReportedConnected = connected;
+            this.callbacks.onStatusChange(this.getStatus());
+          }
+        }, 5000);
+        resolve();
+      });
+    });
+  }
+
+  /**
+   * Optionally hydrate recent dialogue lines from the Mod's fallback JSONL file
+   * so opening the companion mid-session still has recent context.
+   */
+  hydrateFromJsonl(filePath: string, maxAgeMs = 2 * 60 * 60 * 1000): void {
+    try {
+      if (!fs.existsSync(filePath)) return;
+      const content = fs.readFileSync(filePath, 'utf-8');
+      const rawLines = content.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      const cutoff = Date.now() - maxAgeMs;
+      const tail = rawLines.slice(-80);
+      for (const raw of tail) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, any>;
+          const ts = Number(parsed.timestamp ?? 0);
+          if (ts < cutoff) continue;
+          if (parsed.type === 'line') {
+            this.pushLine(parsed, false);
+          }
+        } catch {
+          // Ignore malformed line
+        }
+      }
+    } catch {
+      // Ignore missing/unreadable log file
+    }
+  }
+
+  handleEvent(payload: Record<string, any>): void {
+    const now = Date.now();
+    const type = String(payload.type ?? '');
+
+    if (type !== 'mock') {
+      this.lastSeenAt = now;
+      if (payload.modVersion) this.modVersion = String(payload.modVersion);
+    }
+
+    switch (type) {
+      case 'mod_ready':
+      case 'heartbeat': {
+        this.emitStatusIfChanged(true);
+        break;
+      }
+      case 'conversation_start': {
+        this.activeConversation = payload.conversationTitle
+          ? String(payload.conversationTitle)
+          : payload.actorName
+            ? String(payload.actorName)
+            : '对话进行中';
+        this.options = [];
+        this.callbacks.onOptions([]);
+        this.emitStatusIfChanged(true);
+        break;
+      }
+      case 'conversation_end': {
+        this.activeConversation = null;
+        this.options = [];
+        this.callbacks.onOptions([]);
+        this.emitStatusIfChanged(true);
+        break;
+      }
+      case 'line': {
+        this.pushLine(payload, true);
+        this.emitStatusIfChanged(false);
+        break;
+      }
+      case 'responses': {
+        const rawOptions = Array.isArray(payload.options) ? payload.options : [];
+        this.options = rawOptions
+          .filter((o: any) => o && typeof o.text === 'string' && o.text.trim())
+          .map((o: any, i: number) => ({
+            index: Number(o.index ?? i + 1),
+            text: String(o.text).trim(),
+            englishText: o.englishText ? String(o.englishText).trim() : null,
+            enabled: o.enabled !== false,
+          }));
+        this.callbacks.onOptions([...this.options]);
+        this.emitStatusIfChanged(false);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  private pushLine(payload: Record<string, any>, notify: boolean): void {
+    const text = String(payload.text ?? '').trim();
+    const checkText = payload.checkText ? String(payload.checkText).trim() : null;
+    if (!text && !checkText) return;
+
+    const line: DialogueLine = {
+      id: `line_${Date.now()}_${++this.seq}`,
+      kind: payload.kind === 'annotation' ? 'annotation' : 'dialogue',
+      conversationId: typeof payload.conversationId === 'number' ? payload.conversationId : null,
+      entryId: typeof payload.entryId === 'number' ? payload.entryId : null,
+      conversationTitle: payload.conversationTitle ? String(payload.conversationTitle) : this.activeConversation,
+      speaker: String(payload.speaker ?? '旁白').trim() || '旁白',
+      speakerColor: payload.speakerColor ? String(payload.speakerColor) : null,
+      text,
+      englishText: payload.englishText ? String(payload.englishText).trim() : null,
+      comments: payload.comments ? String(payload.comments).trim() : null,
+      checkText,
+      checkSuccess: typeof payload.checkSuccess === 'boolean' ? payload.checkSuccess : null,
+      checkSkill: payload.checkSkill ? String(payload.checkSkill) : null,
+      language: payload.language ? String(payload.language) : null,
+      timestamp: Number(payload.timestamp ?? Date.now()),
+    };
+
+    if (line.conversationTitle) {
+      this.activeConversation = line.conversationTitle;
+    }
+
+    this.lines.push(line);
+    if (this.lines.length > MAX_LINES) {
+      this.lines = this.lines.slice(-MAX_LINES);
+    }
+
+    // New dialogue line supersedes old response menu choices
+    if (line.kind === 'dialogue' && this.options.length > 0 && notify) {
+      this.options = [];
+      this.callbacks.onOptions([]);
+    }
+
+    if (notify) {
+      this.callbacks.onLine(line);
+    }
+  }
+
+  private isModConnected(): boolean {
+    if (!this.lastSeenAt) return false;
+    return Date.now() - this.lastSeenAt < MOD_TIMEOUT_MS;
+  }
+
+  private emitStatusIfChanged(force: boolean): void {
+    const connected = this.isModConnected();
+    if (force || connected !== this.lastReportedConnected) {
+      this.lastReportedConnected = connected;
+      this.callbacks.onStatusChange(this.getStatus());
+    }
+  }
+
+  getStatus(): ModStatus {
+    return {
+      connected: this.isModConnected(),
+      lastSeenAt: this.lastSeenAt,
+      modVersion: this.modVersion,
+      port: this.port,
+      activeConversation: this.activeConversation,
+    };
+  }
+
+  getLines(): DialogueLine[] {
+    return [...this.lines];
+  }
+
+  getOptions(): DialogueOption[] {
+    return [...this.options];
+  }
+
+  clearLines(): void {
+    this.lines = [];
+    this.options = [];
+    this.callbacks.onOptions([]);
+  }
+
+  injectDemoSample(): void {
+    const now = Date.now();
+    this.handleEvent({
+      type: 'conversation_start',
+      conversationTitle: '演示对话 · 马丁内斯广场',
+      timestamp: now - 4000,
+    });
+    this.handleEvent({
+      type: 'line',
+      kind: 'dialogue',
+      speaker: '修辞学',
+      speakerColor: '#5B9BD5',
+      text: '听听这个词：“道德国际”。听起来多么体面、多么理性，仿佛把炮舰涂成浅蓝色，炮弹就会带着渐进主义的温柔落下来。',
+      englishText:
+        'Listen to that word: "Moralintern". So polite, so reasonable — as if painting the aerostatics pale blue makes the shells land with incrementalist tenderness.',
+      checkText: '[修辞学：中等 - 成功]',
+      checkSuccess: true,
+      checkSkill: '修辞学',
+      timestamp: now - 3000,
+    });
+    this.handleEvent({
+      type: 'line',
+      kind: 'dialogue',
+      speaker: '百科全书',
+      speakerColor: '#5B9BD5',
+      text: '在瑞瓦肖公社被联盟联军镇压之后，道德国际成为统治这座城市的宗主政治体系，主张在经济上维持自由市场，在政治上“稳步推进、避免激进”。',
+      englishText:
+        'Following the crushing of the Revachol Commune by the Coalition, the Moralintern became the governing suzerain — advocating free markets and cautious incrementalism.',
+      timestamp: now - 2000,
+    });
+    this.handleEvent({
+      type: 'responses',
+      options: [
+        {
+          index: 1,
+          text: '“所以所谓‘中间派’，其实就是靠联盟的飞艇维持现状？”',
+          englishText: '"So \'centrism\' just means maintaining the status quo with Coalition airships?"',
+          enabled: true,
+        },
+        {
+          index: 2,
+          text: '“激进革命从来只会带来流血，渐进改革至少让港口还在运转。”',
+          englishText: '"Radical revolution only brings bloodshed; incremental reform keeps the harbour running."',
+          enabled: true,
+        },
+        {
+          index: 3,
+          text: '（沉默，假装自己记得公社那段历史。）',
+          englishText: '(Stay silent and pretend you remember the Commune.)',
+          enabled: true,
+        },
+      ],
+      timestamp: now - 1000,
+    });
+  }
+
+  stop(): void {
+    if (this.statusTimer) {
+      clearInterval(this.statusTimer);
+      this.statusTimer = null;
+    }
+    if (this.server) {
+      this.server.close();
+      this.server = null;
+    }
+  }
+}
+
+export function getDefaultFallbackJsonlPath(): string {
+  return path.join(
+    'D:',
+    'steam',
+    'steamapps',
+    'common',
+    'Disco Elysium',
+    'BepInEx',
+    'plugins',
+    'DiscoCompanion',
+    'dialogue_stream.jsonl',
+  );
+}

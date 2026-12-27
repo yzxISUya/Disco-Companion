@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+companion/node_modules/
+
+# Build outputs
+companion/dist/
+companion/dist-electron/
+mod/**/bin/
+mod/**/obj/
+
+# Local secrets & runtime logs
+.env
+.env.local
+*.log
+*.jsonl
+logs/

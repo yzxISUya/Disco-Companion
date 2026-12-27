@@ -1,0 +1,296 @@
+import path from 'node:path';
+import {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  screen,
+  Tray,
+} from 'electron';
+import { LlmClient } from './llmClient';
+import { DialogueReceiver, getDefaultFallbackJsonlPath } from './receiver';
+import { SaveWatcher } from './saveWatcher';
+import { SettingsStore } from './settingsStore';
+import type { AppSettings, AskRequest, CompanionSnapshot, GlossaryEntry } from './types';
+
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let store: SettingsStore;
+let receiver: DialogueReceiver;
+let saveWatcher: SaveWatcher;
+let llmClient: LlmClient;
+let registeredHotkey: string | null = null;
+let isQuitting = false;
+
+function createTrayIcon(): Electron.NativeImage {
+  // 16x16 minimal amber/slate diamond SVG icon for Windows system tray
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <rect width="32" height="32" rx="6" fill="#181615"/>
+    <polygon points="16,4 28,16 16,28 4,16" fill="#d97736"/>
+    <circle cx="16" cy="16" r="4" fill="#181615"/>
+  </svg>`;
+  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+}
+
+function sendToRenderer(channel: string, payload?: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+function toggleOverlay(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isVisible()) {
+    mainWindow.hide();
+  } else {
+    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    mainWindow.show();
+    mainWindow.focus();
+    sendToRenderer('companion:shown');
+  }
+}
+
+function registerGlobalHotkey(hotkey: string): boolean {
+  if (registeredHotkey) {
+    try {
+      globalShortcut.unregister(registeredHotkey);
+    } catch {
+      // Ignore
+    }
+    registeredHotkey = null;
+  }
+
+  const normalized = hotkey.trim() || 'Alt+D';
+  try {
+    const ok = globalShortcut.register(normalized, () => {
+      toggleOverlay();
+    });
+    if (ok) {
+      registeredHotkey = normalized;
+    }
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function createOverlayWindow(): BrowserWindow {
+  const settings = store.getSettings();
+  const display = screen.getPrimaryDisplay().workArea;
+  const defaultWidth = 460;
+  const defaultHeight = Math.min(760, display.height - 80);
+  const bounds = settings.windowBounds ?? {
+    x: display.x + display.width - defaultWidth - 24,
+    y: display.y + 40,
+    width: defaultWidth,
+    height: defaultHeight,
+  };
+
+  const win = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: 360,
+    minHeight: 460,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: true,
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    show: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Keep window opacity at 1 so foreground text stays razor-sharp; CSS --bg-alpha controls veil translucency
+  win.setOpacity(1);
+
+  let saveBoundsTimer: NodeJS.Timeout | null = null;
+  const persistBounds = () => {
+    if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+    saveBoundsTimer = setTimeout(() => {
+      if (!win.isDestroyed()) {
+        store.updateSettings({ windowBounds: win.getBounds() });
+      }
+    }, 500);
+  };
+
+  win.on('move', persistBounds);
+  win.on('resize', persistBounds);
+
+  win.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    void win.loadURL(devUrl);
+  } else {
+    void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  }
+
+  return win;
+}
+
+function setupTray(): void {
+  tray = new Tray(createTrayIcon());
+  tray.setToolTip('Disco Companion — 极乐迪斯科 AI 伴侣');
+  const rebuildMenu = () => {
+    const settings = store.getSettings();
+    const menu = Menu.buildFromTemplate([
+      {
+        label: `显示 / 隐藏小窗 (${settings.hotkey})`,
+        click: () => toggleOverlay(),
+      },
+      { type: 'separator' },
+      {
+        label: '退出 Disco Companion',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]);
+    tray?.setContextMenu(menu);
+  };
+  rebuildMenu();
+  tray.on('click', () => toggleOverlay());
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('companion:getSnapshot', (): CompanionSnapshot => {
+    return {
+      lines: receiver.getLines(),
+      options: receiver.getOptions(),
+      modStatus: receiver.getStatus(),
+      saveProgress: saveWatcher.getLatest(),
+      settings: store.getSettings(),
+      glossary: store.getGlossary(),
+    };
+  });
+
+  ipcMain.handle('companion:updateSettings', async (_event, patch: Partial<AppSettings>) => {
+    const prev = store.getSettings();
+    const updated = store.updateSettings(patch);
+
+    if (patch.hotkey && patch.hotkey !== prev.hotkey) {
+      registerGlobalHotkey(updated.hotkey);
+    }
+    if (patch.saveDir && patch.saveDir !== prev.saveDir) {
+      saveWatcher.updateDir(updated.saveDir);
+    }
+    return updated;
+  });
+
+  ipcMain.handle('companion:setOpacity', (_event, opacity: number) => {
+    const clamped = Math.min(1, Math.max(0.45, opacity));
+    store.updateSettings({ opacity: clamped });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setOpacity(clamped);
+    }
+  });
+
+  ipcMain.handle('companion:hideWindow', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.hide();
+    }
+  });
+
+  ipcMain.handle('companion:clearLines', () => {
+    receiver.clearLines();
+  });
+
+  ipcMain.handle('companion:injectDemo', () => {
+    receiver.injectDemoSample();
+  });
+
+  ipcMain.handle('companion:refreshSave', () => {
+    return saveWatcher.refreshNow();
+  });
+
+  ipcMain.handle('companion:ask', async (_event, req: AskRequest) => {
+    await llmClient.streamAsk(
+      req,
+      store.getSettings(),
+      receiver.getLines(),
+      receiver.getOptions(),
+      saveWatcher.getLatest(),
+      (chunk) => sendToRenderer('companion:streamChunk', chunk),
+    );
+  });
+
+  ipcMain.handle('companion:abortAsk', (_event, requestId: string) => {
+    llmClient.abort(requestId);
+  });
+
+  ipcMain.handle(
+    'companion:upsertGlossary',
+    (_event, entry: Omit<GlossaryEntry, 'id' | 'updatedAt'> & { id?: string }) => {
+      return store.upsertGlossaryEntry(entry);
+    },
+  );
+
+  ipcMain.handle('companion:deleteGlossary', (_event, id: string) => {
+    return store.deleteGlossaryEntry(id);
+  });
+}
+
+const singleLock = app.requestSingleInstanceLock();
+if (!singleLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
+    store = new SettingsStore();
+    llmClient = new LlmClient();
+    const settings = store.getSettings();
+
+    receiver = new DialogueReceiver(settings.port, {
+      onLine: (line) => sendToRenderer('companion:line', line),
+      onOptions: (options) => sendToRenderer('companion:options', options),
+      onStatusChange: (status) => sendToRenderer('companion:modStatus', status),
+    });
+
+    receiver.hydrateFromJsonl(getDefaultFallbackJsonlPath());
+    try {
+      await receiver.start();
+    } catch (err) {
+      console.error('Failed to start local HTTP receiver:', err);
+    }
+
+    saveWatcher = new SaveWatcher(settings.saveDir, (progress) => {
+      sendToRenderer('companion:saveProgress', progress);
+    });
+    saveWatcher.start();
+
+    registerIpcHandlers();
+    mainWindow = createOverlayWindow();
+    setupTray();
+    registerGlobalHotkey(settings.hotkey);
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    globalShortcut.unregisterAll();
+    receiver?.stop();
+    saveWatcher?.stop();
+  });
+}
