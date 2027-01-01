@@ -2,7 +2,29 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
-import type { AppSettings, ChatSession, GlossaryEntry } from './types';
+import type { AppSettings, ChatSession, GlossaryEntry, ReasoningEffort } from './types';
+
+const VALID_REASONING_EFFORTS = new Set<ReasoningEffort>(['', 'none', 'low', 'medium', 'high']);
+
+function parseOptionalNumber(
+  value: unknown,
+  min: number,
+  max: number,
+  roundInt = false,
+): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return null;
+  const clamped = Math.min(max, Math.max(min, num));
+  return roundInt ? Math.round(clamped) : Math.round(clamped * 1000) / 1000;
+}
+
+function parseReasoningEffort(value: unknown): ReasoningEffort {
+  if (typeof value === 'string' && VALID_REASONING_EFFORTS.has(value as ReasoningEffort)) {
+    return value as ReasoningEffort;
+  }
+  return '';
+}
 
 function readEnvFallbackApiKey(): string {
   if (process.env.DEEPSEEK_API_KEY) return process.env.DEEPSEEK_API_KEY.trim();
@@ -42,7 +64,13 @@ export function getDefaultSettings(): AppSettings {
   return {
     apiBaseUrl: 'https://api.deepseek.com/v1',
     apiKey: readEnvFallbackApiKey(),
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
+    temperature: null,
+    topP: null,
+    frequencyPenalty: null,
+    presencePenalty: null,
+    maxTokens: null,
+    reasoningEffort: '',
     hotkey: 'Alt+D',
     theme: 'disco',
     chatMode: 'history',
@@ -116,6 +144,12 @@ export class SettingsStore {
           typeof parsed.glossaryHighlight === 'boolean'
             ? parsed.glossaryHighlight
             : defaults.glossaryHighlight,
+        temperature: parseOptionalNumber(parsed.temperature, 0, 2),
+        topP: parseOptionalNumber(parsed.topP, 0, 1),
+        frequencyPenalty: parseOptionalNumber(parsed.frequencyPenalty, -2, 2),
+        presencePenalty: parseOptionalNumber(parsed.presencePenalty, -2, 2),
+        maxTokens: parseOptionalNumber(parsed.maxTokens, 64, 131072, true),
+        reasoningEffort: parseReasoningEffort(parsed.reasoningEffort),
         apiKey: parsed.apiKey?.trim() || defaults.apiKey,
         saveDir: parsed.saveDir?.trim() || defaults.saveDir,
       };
@@ -157,9 +191,18 @@ export class SettingsStore {
   }
 
   updateSettings(patch: Partial<AppSettings>): AppSettings {
-    this.settings = {
+    const merged: AppSettings = {
       ...this.settings,
       ...patch,
+    };
+    this.settings = {
+      ...merged,
+      temperature: parseOptionalNumber(merged.temperature, 0, 2),
+      topP: parseOptionalNumber(merged.topP, 0, 1),
+      frequencyPenalty: parseOptionalNumber(merged.frequencyPenalty, -2, 2),
+      presencePenalty: parseOptionalNumber(merged.presencePenalty, -2, 2),
+      maxTokens: parseOptionalNumber(merged.maxTokens, 64, 131072, true),
+      reasoningEffort: parseReasoningEffort(merged.reasoningEffort),
     };
     this.persistJson(this.settingsPath, this.settings);
     return this.getSettings();

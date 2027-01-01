@@ -13,8 +13,21 @@ const CONTEXT_AFTER_FOCUS = 7;
 const CONNECT_TIMEOUT_MS = 45_000;
 const STREAM_IDLE_TIMEOUT_MS = 60_000;
 const MAX_HISTORY_TURN_CHARS = 2000;
-const CHAT_MAX_TOKENS = 1800;
-const REASONER_MAX_TOKENS = 4096;
+
+function isLocalEndpoint(baseUrl: string): boolean {
+  try {
+    const u = new URL(baseUrl.trim());
+    const host = u.hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+function usesMaxCompletionTokens(model: string): boolean {
+  const bare = model.trim().toLowerCase().split('/').pop() ?? '';
+  return /^(o1|o3|o4|gpt-5)(\b|[-_.])/.test(bare);
+}
 
 const CONTINUOUS_REPEAT_RE = /([\p{L}\p{N}][^\n]{2,58}?)\1{7,}/u;
 const WORD_TOKEN_RE = /[\p{L}\p{N}_-]{3,}/gu;
@@ -201,16 +214,26 @@ export class LlmClient {
     progress: SaveProgress | null,
     onChunk: (event: StreamChunkEvent) => void,
   ): Promise<void> {
-    if (!settings.apiKey.trim()) {
+    const baseUrl = settings.apiBaseUrl.trim().replace(/\/+$/, '');
+    if (!baseUrl) {
       onChunk({
         requestId: req.requestId,
-        error: '尚未配置 API Key。请点击右上角“设置”填入 DeepSeek（或其他 OpenAI 兼容服务）的 API Key。',
+        error: '尚未配置 API Base URL。请点击右上角“设置”填入 OpenAI 兼容接口地址。',
         done: true,
       });
       return;
     }
 
-    const baseUrl = settings.apiBaseUrl.trim().replace(/\/+$/, '');
+    const apiKey = settings.apiKey.trim();
+    if (!apiKey && !isLocalEndpoint(baseUrl)) {
+      onChunk({
+        requestId: req.requestId,
+        error: '尚未配置 API Key。请点击右上角“设置”填入 OpenAI 兼容服务的 API Key（本机 Ollama/LM Studio 地址可留空）。',
+        done: true,
+      });
+      return;
+    }
+
     const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
 
     const systemPrompt = buildSystemPrompt(settings, progress);
@@ -283,7 +306,11 @@ export class LlmClient {
         if (!delta) return false;
         const contentDelta = typeof delta.content === 'string' ? delta.content : undefined;
         const reasoningDelta =
-          typeof delta.reasoning_content === 'string' ? delta.reasoning_content : undefined;
+          typeof delta.reasoning_content === 'string'
+            ? delta.reasoning_content
+            : typeof delta.reasoning === 'string'
+              ? delta.reasoning
+              : undefined;
         if (contentDelta || reasoningDelta) {
           if (contentDelta) {
             accumulatedContent += contentDelta;
@@ -317,8 +344,9 @@ export class LlmClient {
     };
 
     try {
+      const modelName = settings.model.trim() || 'deepseek-flash';
       const body: Record<string, unknown> = {
-        model: settings.model.trim() || 'deepseek-chat',
+        model: modelName,
         stream: true,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -327,23 +355,46 @@ export class LlmClient {
         ],
       };
 
-      // deepseek-reasoner rejects temperature/frequency_penalty on some endpoints
-      const isReasoner = String(body.model).includes('reasoner');
-      if (isReasoner) {
-        body.max_tokens = REASONER_MAX_TOKENS;
-      } else {
-        body.temperature = 0.4;
-        body.frequency_penalty = 0.15;
-        body.max_tokens = CHAT_MAX_TOKENS;
+      if (typeof settings.temperature === 'number' && Number.isFinite(settings.temperature)) {
+        body.temperature = settings.temperature;
+      }
+      if (typeof settings.topP === 'number' && Number.isFinite(settings.topP)) {
+        body.top_p = settings.topP;
+      }
+      if (
+        typeof settings.frequencyPenalty === 'number' &&
+        Number.isFinite(settings.frequencyPenalty)
+      ) {
+        body.frequency_penalty = settings.frequencyPenalty;
+      }
+      if (
+        typeof settings.presencePenalty === 'number' &&
+        Number.isFinite(settings.presencePenalty)
+      ) {
+        body.presence_penalty = settings.presencePenalty;
+      }
+      if (typeof settings.maxTokens === 'number' && Number.isFinite(settings.maxTokens)) {
+        if (usesMaxCompletionTokens(modelName)) {
+          body.max_completion_tokens = Math.round(settings.maxTokens);
+        } else {
+          body.max_tokens = Math.round(settings.maxTokens);
+        }
+      }
+      if (settings.reasoningEffort) {
+        body.reasoning_effort = settings.reasoningEffort;
+      }
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (apiKey) {
+        headers.Authorization = `Bearer ${apiKey}`;
       }
 
       resetTimer(CONNECT_TIMEOUT_MS, 'connect_timeout');
       const resp = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${settings.apiKey.trim()}`,
-        },
+        headers,
         body: JSON.stringify(body),
         signal: controller.signal,
       });

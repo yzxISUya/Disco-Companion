@@ -22,7 +22,13 @@ import { SettingsModal } from './components/SettingsModal';
 const FALLBACK_SETTINGS: AppSettings = {
   apiBaseUrl: 'https://api.deepseek.com/v1',
   apiKey: '',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
+  temperature: null,
+  topP: null,
+  frequencyPenalty: null,
+  presencePenalty: null,
+  maxTokens: null,
+  reasoningEffort: '',
   hotkey: 'Alt+D',
   theme: 'disco',
   chatMode: 'history',
@@ -409,7 +415,7 @@ export default function App() {
       }
 
       if (!api) {
-        const errText = '当前为浏览器预览模式，请通过 Electron 窗口运行以调用 DeepSeek API。';
+        const errText = '当前为浏览器预览模式，请通过 Electron 窗口运行以调用模型 API。';
         if (effectiveChatMode === 'minimal') {
           setMinimalMessages((prev) =>
             prev.map((m) =>
@@ -645,7 +651,15 @@ export default function App() {
   };
 
   const isStreaming = activeRequestId !== null;
-  const missingKey = !settings.apiKey.trim();
+  const isLocalApi = (() => {
+    try {
+      const host = new URL(settings.apiBaseUrl.trim()).hostname.toLowerCase();
+      return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+    } catch {
+      return false;
+    }
+  })();
+  const missingKey = !settings.apiKey.trim() && !isLocalApi;
 
   return (
     <div
@@ -740,7 +754,7 @@ export default function App() {
                   setSettingsOpen(true);
                 }
               }}
-              title={missingKey ? '请先填写 DeepSeek API Key' : '打开 / 关闭设置'}
+              title={missingKey ? '请先填写 API Key' : '打开 / 关闭设置'}
             >
               设置
             </button>

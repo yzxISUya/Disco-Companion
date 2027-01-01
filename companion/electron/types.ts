@@ -2,6 +2,7 @@ export type ThemeId = 'disco' | 'mono';
 export type ChatMode = 'history' | 'minimal';
 export type SystemPromptMode = 'moderate' | 'strict' | 'custom';
 export type WindowSizeMode = 'default' | 'custom';
+export type ReasoningEffort = '' | 'none' | 'low' | 'medium' | 'high';
 
 export interface DialogueLine {
   id: string;
@@ -47,6 +48,12 @@ export interface AppSettings {
   apiBaseUrl: string;
   apiKey: string;
   model: string;
+  temperature: number | null;
+  topP: number | null;
+  frequencyPenalty: number | null;
+  presencePenalty: number | null;
+  maxTokens: number | null;
+  reasoningEffort: ReasoningEffort;
   hotkey: string;
   theme: ThemeId;
   chatMode: ChatMode;

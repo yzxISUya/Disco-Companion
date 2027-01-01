@@ -2,11 +2,38 @@ import React, { useEffect, useState } from 'react';
 import type {
   AppSettings,
   ChatMode,
+  ReasoningEffort,
   SaveProgress,
   SystemPromptMode,
   ThemeId,
   WindowSizeMode,
 } from '../../electron/types';
+
+const REASONING_EFFORTS: Array<{ id: ReasoningEffort; label: string }> = [
+  { id: '', label: '默认' },
+  { id: 'none', label: '关闭' },
+  { id: 'low', label: '低' },
+  { id: 'medium', label: '中' },
+  { id: 'high', label: '高' },
+];
+
+function formatOptionalParam(value: number | null): string {
+  return value === null || value === undefined ? '' : String(value);
+}
+
+function parseOptionalInput(
+  raw: string,
+  min: number,
+  max: number,
+  roundInt = false,
+): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num)) return null;
+  const clamped = Math.min(max, Math.max(min, num));
+  return roundInt ? Math.round(clamped) : Math.round(clamped * 1000) / 1000;
+}
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -63,6 +90,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiKey, setApiKey] = useState(settings.apiKey);
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState(settings.model);
+  const [temperature, setTemperature] = useState(formatOptionalParam(settings.temperature));
+  const [topP, setTopP] = useState(formatOptionalParam(settings.topP));
+  const [frequencyPenalty, setFrequencyPenalty] = useState(
+    formatOptionalParam(settings.frequencyPenalty),
+  );
+  const [presencePenalty, setPresencePenalty] = useState(
+    formatOptionalParam(settings.presencePenalty),
+  );
+  const [maxTokens, setMaxTokens] = useState(formatOptionalParam(settings.maxTokens));
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(settings.reasoningEffort);
   const [hotkey, setHotkey] = useState(settings.hotkey);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [spoilerMode, setSpoilerMode] = useState<SystemPromptMode>(settings.spoilerMode);
@@ -127,7 +164,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       customWindowHeight: parsedH,
       apiBaseUrl: apiBaseUrl.trim() || 'https://api.deepseek.com/v1',
       apiKey: apiKey.trim(),
-      model: model.trim() || 'deepseek-chat',
+      model: model.trim() || 'deepseek-flash',
+      temperature: parseOptionalInput(temperature, 0, 2),
+      topP: parseOptionalInput(topP, 0, 1),
+      frequencyPenalty: parseOptionalInput(frequencyPenalty, -2, 2),
+      presencePenalty: parseOptionalInput(presencePenalty, -2, 2),
+      maxTokens: parseOptionalInput(maxTokens, 64, 131072, true),
+      reasoningEffort,
       hotkey: hotkey.trim() || 'Alt+D',
       spoilerMode,
       customSystemPrompt,
@@ -344,7 +387,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="field-row">
             <div className="field-label">
-              <span>API Key（仅存于本机用户目录）</span>
+              <span>API Key（仅存于本机；本地服务可留空）</span>
               <button type="button" className="text-action" onClick={() => setShowKey((v) => !v)}>
                 {showKey ? '隐藏' : '显示'}
               </button>
@@ -354,36 +397,118 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type={showKey ? 'text' : 'password'}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-..."
+              placeholder="sk-...（Ollama / LM Studio 等本地地址可留空）"
             />
           </div>
 
           <div className="field-row">
             <div className="field-label">
-              <span>模型</span>
+              <span>模型名称</span>
             </div>
             <input
               className="line-input"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="deepseek-chat"
+              placeholder="deepseek-flash / gpt-4o-mini / qwen-plus"
             />
-            <div className="choice-row">
+            <span className="hint-text">
+              支持任意 OpenAI 兼容模型，按服务商文档填写准确模型 ID。
+            </span>
+          </div>
+
+          <div className="field-row">
+            <div className="field-label">
+              <span>生成参数（留空则不传，使用模型默认）</span>
               <button
                 type="button"
-                className={`choice-link ${model === 'deepseek-chat' ? 'active' : ''}`}
-                onClick={() => setModel('deepseek-chat')}
+                className="text-action"
+                onClick={() => {
+                  setTemperature('');
+                  setTopP('');
+                  setFrequencyPenalty('');
+                  setPresencePenalty('');
+                  setMaxTokens('');
+                  setReasoningEffort('');
+                }}
               >
-                deepseek-chat
-              </button>
-              <button
-                type="button"
-                className={`choice-link ${model === 'deepseek-reasoner' ? 'active' : ''}`}
-                onClick={() => setModel('deepseek-reasoner')}
-              >
-                deepseek-reasoner
+                重置默认
               </button>
             </div>
+            <div className="param-grid">
+              <label className="param-field">
+                <span className="hint-text">temperature (0~2)</span>
+                <input
+                  className="line-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={temperature}
+                  onChange={(e) => setTemperature(e.target.value)}
+                  placeholder="默认"
+                />
+              </label>
+              <label className="param-field">
+                <span className="hint-text">top_p (0~1)</span>
+                <input
+                  className="line-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={topP}
+                  onChange={(e) => setTopP(e.target.value)}
+                  placeholder="默认"
+                />
+              </label>
+              <label className="param-field">
+                <span className="hint-text">frequency_penalty (-2~2)</span>
+                <input
+                  className="line-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={frequencyPenalty}
+                  onChange={(e) => setFrequencyPenalty(e.target.value)}
+                  placeholder="默认"
+                />
+              </label>
+              <label className="param-field">
+                <span className="hint-text">presence_penalty (-2~2)</span>
+                <input
+                  className="line-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={presencePenalty}
+                  onChange={(e) => setPresencePenalty(e.target.value)}
+                  placeholder="默认"
+                />
+              </label>
+              <label className="param-field">
+                <span className="hint-text">max_tokens (64~131072)</span>
+                <input
+                  className="line-input"
+                  type="text"
+                  inputMode="numeric"
+                  value={maxTokens}
+                  onChange={(e) => setMaxTokens(e.target.value)}
+                  placeholder="默认"
+                />
+              </label>
+              <div className="param-field">
+                <span className="hint-text">reasoning_effort（思考强度）</span>
+                <div className="choice-row param-choice-row">
+                  {REASONING_EFFORTS.map((item) => (
+                    <button
+                      key={item.id || 'default'}
+                      type="button"
+                      className={`choice-link ${reasoningEffort === item.id ? 'active' : ''}`}
+                      onClick={() => setReasoningEffort(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <span className="hint-text">
+              部分推理模型（如 o3/gpt-5 或开启思考模式时）不支持采样参数，留空可避免接口报 400；DeepSeek 选“关闭”可关闭深度思考加快响应。
+            </span>
           </div>
 
           <div className="field-row">

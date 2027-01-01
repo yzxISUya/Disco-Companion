@@ -1199,6 +1199,32 @@ select {
   flex: 1;
 }
 
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  padding-top: 2px;
+}
+
+.param-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.param-choice-row {
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 3px;
+}
+
+.line-input[type='number']::-webkit-outer-spin-button,
+.line-input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .custom-prompt-area {
   margin-top: 4px;
   resize: vertical;

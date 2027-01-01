@@ -14,7 +14,7 @@
 
 - **实时对话同步与焦点提问**：无感捕获游戏内台词、说话人色标、技能检定结果、当前对话选项及尽可能同步提取的英文原文，选定任意一句即可携带上下文向 AI 提问。
 - **存档进度防剧透锚点**：只读监听本地 `.ntwtf.zip` 存档，自动提取当前天数、时间、所在区域、队友与任务进度作为防剧透参考；内置 **适度世界观科普**、**严格零剧透** 与 **自定义 System Prompt** 三档模式。
-- **OpenAI 兼容流式回答**：默认适配 DeepSeek（`deepseek-chat` / `deepseek-reasoner`，支持展示思考过程），也可自由切换为任意 OpenAI 兼容 API（如中转站、本地 Ollama 等）。
+- **OpenAI 兼容流式回答**：支持任意 OpenAI 兼容 API（DeepSeek、OpenAI、OpenRouter、硅基流动、阿里云百炼、本地 Ollama / LM Studio 等），支持折叠展示推理模型思考过程，并提供 `temperature`、`top_p`、`frequency_penalty`、`presence_penalty`、`max_tokens`、`reasoning_effort` 可选调节参数。
 - **单屏无打扰体验**：
   - 支持 **原版纸带**（复刻游戏胶片纸带与砖红行动条）与 **黑白极简** 双主题，顶栏一键切换；
   - 支持 0–100% 背景底色浓度、字号与窗口尺寸实时调节；
@@ -50,10 +50,11 @@
 
 1. 运行刚安装好的 **Disco Companion**（或绿色版中的 `Disco Companion.exe`）。
    > **提示**：个人开源构建未购买商业代码签名证书，首次运行若触发 Windows SmartScreen 蓝色提示框，点击 **「更多信息」→「仍要运行」** 即可。
-2. 点击小窗右上角 **设置**，填写你的 API 配置：
-   - **API Base URL**：默认 `https://api.deepseek.com/v1`（可改为其他 OpenAI 兼容接口地址）
-   - **API Key**：你的密钥（仅保存在本机 `%APPDATA%\disco-companion\settings.json`，不会上传至任何第三方）
-   - **模型**：默认 `deepseek-chat`，也可选择 `deepseek-reasoner` 或其他模型名
+2. 点击小窗右上角 **设置**，填写你的模型接口配置：
+   - **API Base URL**：任意 OpenAI 兼容接口地址（默认 `https://api.deepseek.com/v1`）
+   - **API Key**：你的密钥（仅保存在本机 `%APPDATA%\disco-companion\settings.json`，不会上传至任何第三方；本机 Ollama / LM Studio 地址可留空）
+   - **模型名称**：按服务商文档填写准确模型 ID（默认 `deepseek-flash`，如切换其他服务商可填 `gpt-4o-mini`、`qwen-plus` 等）
+   - **生成参数（可选）**：支持自定义 `temperature`、`top_p`、`frequency_penalty`、`presence_penalty`、`max_tokens` 与 `reasoning_effort`（留空则不传，直接沿用模型默认，避免不兼容接口报错）
 
 ### 4. 设置无边框窗口化并开始游玩
 
