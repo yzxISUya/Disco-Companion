@@ -8,7 +8,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Optimize>true</Optimize>
     <DebugType>portable</DebugType>
-    <GameDir Condition="'$(GameDir)' == ''">D:\steam\steamapps\common\Disco Elysium</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' And Exists('C:\Program Files (x86)\Steam\steamapps\common\Disco Elysium')">C:\Program Files (x86)\Steam\steamapps\common\Disco Elysium</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' And Exists('D:\SteamLibrary\steamapps\common\Disco Elysium')">D:\SteamLibrary\steamapps\common\Disco Elysium</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' And Exists('D:\steam\steamapps\common\Disco Elysium')">D:\steam\steamapps\common\Disco Elysium</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Disco Elysium</GameDir>
     <BepInExDir>$(GameDir)\BepInEx</BepInExDir>
     <CopyToGame Condition="'$(CopyToGame)' == ''">true</CopyToGame>
   </PropertyGroup>

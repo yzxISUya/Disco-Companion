@@ -1,0 +1,34 @@
+appId: com.discocompanion.app
+productName: Disco Companion
+copyright: Copyright (c) 2026-2027 yzxISUya
+asar: true
+compression: maximum
+npmRebuild: false
+directories:
+  buildResources: build
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - '!dist-electron/**/*.map'
+  - package.json
+afterPack: scripts/afterPack.cjs
+win:
+  icon: build/icon.ico
+  artifactName: DiscoCompanion-v${version}-win-${arch}-Portable.${ext}
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Disco Companion
+  uninstallDisplayName: Disco Companion
+  artifactName: DiscoCompanion-v${version}-win-${arch}-Setup.${ext}

@@ -5,6 +5,8 @@ companion/node_modules/
 # Build outputs
 companion/dist/
 companion/dist-electron/
+companion/release/
+release/
 mod/**/bin/
 mod/**/obj/
 

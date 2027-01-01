@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "description": "Spoiler-safe AI companion overlay for Disco Elysium",
+  "author": "yzxISUya",
+  "license": "MIT",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev:renderer": "vite --port 5173 --strictPort",
@@ -11,15 +13,14 @@
     "build": "pnpm run build:electron && pnpm run build:renderer",
     "start": "pnpm run build && electron .",
     "dev": "pnpm run build:electron && concurrently -k \"pnpm run dev:renderer\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
-    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "dist": "pnpm run build && electron-builder --win",
+    "dist:dir": "pnpm run build && electron-builder --win --dir",
+    "dist:nsis": "pnpm run build && electron-builder --win nsis",
+    "dist:zip": "pnpm run build && electron-builder --win zip"
   },
   "dependencies": {
-    "adm-zip": "^0.5.16",
-    "lucide-react": "^0.475.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-markdown": "^10.0.0",
-    "remark-gfm": "^4.0.1"
+    "adm-zip": "^0.5.16"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.7",
@@ -30,6 +31,12 @@
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
     "electron": "^34.2.0",
+    "electron-builder": "^26.18.0",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.0.0",
+    "remark-gfm": "^4.0.1",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
     "wait-on": "^8.0.2"
