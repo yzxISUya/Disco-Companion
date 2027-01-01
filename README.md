@@ -2,6 +2,14 @@
 
 面向《极乐迪斯科（Disco Elysium）》玩家的**单屏置顶半透明 AI 阅读伴侣**，由只读 **BepInEx 6 (Unity IL2CPP)** 对话导流 Mod 与 **Electron / React / TypeScript** 桌面浮窗组成，帮助在游玩过程中实时理解政治哲学隐喻、意识形态反讽、架空世界观与专有名词，同时尽量避免主线剧透。
 
+## 界面预览
+
+![单屏无边框叠放与系统配置](docs/images/preview-fullscreen-settings.webp)
+
+| 实时台词、选项捕获与隐喻拆解 | 半透明叠加画面与多轮追问 |
+| :---: | :---: |
+| <img src="docs/images/preview-dialogue-options.webp" alt="实时台词与选项捕获预览" width="380" /> | <img src="docs/images/preview-overlay-transparent.webp" alt="半透明叠放与连续追问预览" width="380" /> |
+
 ## 核心特性
 
 - **实时对话同步与焦点提问**：无感捕获游戏内台词、说话人色标、技能检定结果、当前对话选项及尽可能同步提取的英文原文，选定任意一句即可携带上下文向 AI 提问。
@@ -21,41 +29,40 @@
 
 > 适用环境：Windows 10 / 11（64 位），Steam 版《极乐迪斯科》（Unity IL2CPP）。
 
-### 1. 安装 BepInEx 6 (Unity IL2CPP)
+### 1. 安装前置框架：BepInEx 6 (Unity IL2CPP)
 
-> 本 Mod 基于 **BepInEx 6 IL2CPP**（已在 `6.0.0-be.697` `Unity.IL2CPP` `win-x64` 验证），请勿安装 BepInEx 5（Mono）。
+> 本 Mod 基于 **BepInEx 6 IL2CPP**（已在 `6.0.0-be.697` `Unity.IL2CPP` `win-x64` 验证），请勿下载 BepInEx 5（Mono）或 x86 版本。
 
-1. 前往 [BepInEx Bleeding Edge 构建页](https://builds.bepinex.dev/projects/bepinex_be)，下载 `BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.*.zip`。
+1. 前往 [BepInEx Bleeding Edge 构建页](https://builds.bepinex.dev/projects/bepinex_be)，下载文件名包含 **`Unity.IL2CPP-win-x64`** 的压缩包（如 `BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.*.zip`）。
 2. 将压缩包内所有文件解压到《极乐迪斯科》安装根目录（与 `disco.exe` 同级，通常位于 `<Steam库>\steamapps\common\Disco Elysium`）。
-3. 先通过 Steam 启动一次游戏到主菜单后退出，让 BepInEx 自动生成 `BepInEx\plugins\` 与 `BepInEx\interop\` 目录。
+3. 先通过 Steam 启动一次游戏到主菜单后退出，让 BepInEx 自动生成 `BepInEx\plugins\` 与 `BepInEx\interop\` 目录（可顺手在游戏画面设置中切到 **无边框窗口化**）。
 
-### 2. 安装导流 Mod
+### 2. 下载并安装本项目（需从 Releases 下载 2 个文件）
 
-1. 前往本仓库的 **Releases** 页面下载最新发行包。
-2. 任选一种方式安装 Mod：
-   - **直接解压（推荐）**：将 `DiscoCompanion-Mod-v*.zip` 解压到 `<游戏安装目录>`（会自动放置到 `BepInEx\plugins\DiscoCompanion\`）；
-   - **手动复制**：将 `DiscoCompanion.Mod.dll` 放到 `<游戏安装目录>\BepInEx\plugins\DiscoCompanion\DiscoCompanion.Mod.dll`（无子目录则手动新建）。
+前往本仓库的 **Releases** 页面，下载最新版本的以下 **2 个文件**：
 
-### 3. 设置游戏显示模式
+1. **游戏导流 Mod（必装）**：下载 `DiscoCompanion-Mod-v*.zip`，直接解压到 `<游戏安装目录>`（解压后确认存在 `BepInEx\plugins\DiscoCompanion\DiscoCompanion.Mod.dll`）。
+2. **伴读浮窗客户端（二选一）**：
+   - `DiscoCompanion-v*-win-x64-Setup.exe`：标准安装包（推荐，自动创建快捷方式，无需管理员权限）；
+   - `DiscoCompanion-v*-win-x64-Portable.zip`：免安装绿色版（解压后运行 `Disco Companion.exe`）。
 
-在《极乐迪斯科》画面设置中将显示模式设为 **无边框窗口化（Borderless Windowed）**，确保伴读小窗可稳定置顶叠放在游戏画面上方。
+### 3. 启动伴读浮窗并配置 API
 
-### 4. 启动伴读浮窗并配置 API
-
-1. 运行发行包中的安装程序或解压绿色版后双击 `Disco Companion.exe`。
+1. 运行刚安装好的 **Disco Companion**（或绿色版中的 `Disco Companion.exe`）。
    > **提示**：个人开源构建未购买商业代码签名证书，首次运行若触发 Windows SmartScreen 蓝色提示框，点击 **「更多信息」→「仍要运行」** 即可。
-2. 点击小窗右上角 **设置（齿轮）**，填写你的 API 配置：
+2. 点击小窗右上角 **设置**，填写你的 API 配置：
    - **API Base URL**：默认 `https://api.deepseek.com/v1`（可改为其他 OpenAI 兼容接口地址）
    - **API Key**：你的密钥（仅保存在本机 `%APPDATA%\disco-companion\settings.json`，不会上传至任何第三方）
    - **模型**：默认 `deepseek-chat`，也可选择 `deepseek-reasoner` 或其他模型名
 
-### 5. 开始游玩
+### 4. 设置无边框窗口化并开始游玩
 
-- 通过 Steam 正常启动游戏，进入对话后小窗左上角状态灯自动变为绿灯 **`Mod 已连接`**。
-- 游玩快捷键：
-  - **`Alt+D`**（可在设置中修改）：呼出 / 收起小窗至悬浮球
-  - **`Esc`**：正在生成回答时先停止生成；空闲时立即隐藏小窗并交还焦点给游戏
-  - **系统托盘图标**：左键切换显示/收起，右键可完全退出程序
+1. 通过 Steam 正常启动游戏，并在《极乐迪斯科》画面设置中确认显示模式为 **无边框窗口化（Borderless Windowed）**，确保伴读小窗可稳定置顶叠放在游戏画面上方。
+2. 进入游戏后，小窗左上角状态标识会自动由 **`WAIT`** 变为 **`LIVE`**。
+3. 常用快捷键：
+   - **`Alt+D`**（可在设置中修改）：呼出 / 收起小窗至悬浮球
+   - **`Esc`**：正在生成回答时先停止生成；空闲时立即隐藏小窗并交还焦点给游戏
+   - **系统托盘图标**：左键切换显示/收起，右键可完全退出程序
 
 ---
 
@@ -65,14 +72,14 @@
 - **仅限本机通信**：Mod 默认仅向 `http://127.0.0.1:17890/events` 推送台词事件，接收端已拦截跨站浏览器请求；除向你配置的 LLM API 发起提问外无其他外部网络请求。
 - **本地数据目录**：设置、词条本与历史会话保存在 `%APPDATA%\disco-companion\`（`settings.json`、`glossary.json`、`sessions.json`），覆盖升级程序不会丢失个人数据。
 - **临时禁用 Mod**：将游戏根目录下的 `winhttp.dll` 改名（如 `winhttp.dll.bak`），或修改 `doorstop_config.ini` 中的 `enabled = false`。
-- **彻底卸载 Mod**：删除游戏根目录下的 `BepInEx\`、`dotnet\`、`winhttp.dll`、`doorstop_config.ini`、`.doorstop_version` 即可恢复原版游戏目录。
+- **彻底卸载 Mod**：删除游戏根目录下的 `BepInEx\`、`dotnet\`、`winhttp.dll`、`doorstop_config.ini`、`.doorstop_version`、`changelog.txt` 即可恢复原版游戏目录。
 
 ---
 
 ## 常见问题
 
 - **浮窗被游戏遮挡**：请确认游戏内设置为「无边框窗口化」，而非独占全屏（Exclusive Fullscreen）。
-- **一直显示「等待连接」**：
+- **左上角一直显示 `WAIT`**：
   1. 确认安装的是 **BepInEx 6 IL2CPP (win-x64)** 而非 BepInEx 5；
   2. 确认首次安装 BepInEx 后已重启过一次游戏，且 `DiscoCompanion.Mod.dll` 位于 `BepInEx\plugins\DiscoCompanion\`；
   3. 检查 `<游戏安装目录>\BepInEx\LogOutput.log` 中是否有 `Disco Companion Exporter` 加载日志或报错。
