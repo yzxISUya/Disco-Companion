@@ -10,6 +10,10 @@
 | :---: | :---: |
 | <img src="docs/images/preview-dialogue-options.webp" alt="实时台词与选项捕获预览" width="380" /> | <img src="docs/images/preview-overlay-transparent.webp" alt="半透明叠放与连续追问预览" width="380" /> |
 
+| 离线美术图鉴（24 项技能原画） | 离线美术图鉴（角色肖像筛选与勾选导出） |
+| :---: | :---: |
+| <img src="docs/images/preview-art-skills.webp" alt="离线美术图鉴 24 项技能原画预览" width="380" /> | <img src="docs/images/preview-art-portraits.webp" alt="离线美术图鉴角色肖像浏览与批量导出预览" width="380" /> |
+
 ## 核心特性
 
 - **实时对话同步与焦点提问**：无感捕获游戏内台词、说话人色标、技能检定结果、当前对话选项及尽可能同步提取的英文原文，选定任意一句即可携带上下文向 AI 提问。
