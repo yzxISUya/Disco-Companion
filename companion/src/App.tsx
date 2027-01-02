@@ -12,6 +12,7 @@ import type {
   SaveProgress,
   ThemeId,
 } from '../electron/types';
+import { ArtGalleryPanel } from './components/ArtGalleryPanel';
 import { AssistantPanel } from './components/AssistantPanel';
 import { DialogueFeed } from './components/DialogueFeed';
 import { DiscoTapeChrome } from './components/DiscoTapeChrome';
@@ -43,6 +44,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   showEnglish: true,
   glossaryHighlight: false,
   saveDir: '',
+  gameDir: '',
 };
 
 function makeSessionTitle(firstQuestion: string): string {
@@ -76,7 +78,7 @@ function shouldAttachLiveForSession(
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'companion' | 'glossary'>('companion');
+  const [activeTab, setActiveTab] = useState<'companion' | 'glossary' | 'art'>('companion');
   const [lines, setLines] = useState<DialogueLine[]>([]);
   const [options, setOptions] = useState<DialogueOption[]>([]);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
@@ -735,6 +737,20 @@ export default function App() {
             >
               词条{glossary.length > 0 ? `(${glossary.length})` : ''}
             </button>
+            <button
+              className={`nav-link ${!settingsOpen && activeTab === 'art' ? 'active' : ''}`}
+              onClick={() => {
+                if (settingsOpen) {
+                  setPreviewAppearance(null);
+                  setSettingsOpen(false);
+                }
+                setDrawerOpen(false);
+                setActiveTab('art');
+              }}
+              title="选择性浏览并导出游戏美术原画与插图"
+            >
+              图鉴
+            </button>
             <span className="nav-sep">/</span>
             <button
               className="nav-link"
@@ -826,7 +842,7 @@ export default function App() {
               onSaveToGlossary={(t, c, s) => void handleUpsertGlossary(t, c, s)}
             />
           </main>
-        ) : (
+        ) : activeTab === 'glossary' ? (
           <GlossaryPanel
             entries={glossary}
             highlightEnabled={settings.glossaryHighlight}
@@ -834,6 +850,14 @@ export default function App() {
             onClearFocusedEntry={() => setFocusedGlossaryId(null)}
             onUpsert={(t, c, s, id) => void handleUpsertGlossary(t, c, s, id)}
             onDelete={(id) => void handleDeleteGlossary(id)}
+          />
+        ) : (
+          <ArtGalleryPanel
+            theme={effectiveTheme}
+            gameDir={settings.gameDir}
+            onGameDirUpdated={(nextDir) => {
+              setSettings((prev) => ({ ...prev, gameDir: nextDir }));
+            }}
           />
         )}
       </div>

@@ -22,6 +22,7 @@
   - 支持全局热键（默认 `Alt+D`，可自定义）快速呼出/收起，按 `Esc` 立即停止生成或隐藏窗口。
 - **双对话模式**：可在设置中切换 **历史对话**（左侧抽屉边栏，本地保存多会话）与 **极简对话**（临时会话，无侧边栏、关闭不落盘），两种模式均支持当前会话内多轮追问。
 - **本地词条本与反向高亮速查**：沉淀灰域、瑞瓦肖、道德国际与人物派系笔记；开启额外功能后可在对话流中自动高亮已收录词条（支持用 `/` 或括号写别名/英文），悬停直接显示本地无剧透速查卡。
+- **离线美术图鉴与选择性原画导出**：顶栏新增「图鉴」入口，通过内置离线只读提取引擎直接扫描本地游戏美术资源（无需启动游戏），支持分类浏览与检索 **人物肖像、24 项技能原画、剧情/加载插画及物品高清插图**（默认自动折叠重复小图标），支持高清灯箱预览、多选批量导出无损 PNG 以及「导出时按分类建子文件夹」。
 
 ---
 
@@ -69,9 +70,9 @@
 
 ## 安全、隐私与卸载
 
-- **只读不改档**：插件仅使用 Harmony `Postfix` 及退出清理钩子监听对话展示，不修改任何游戏原始文件、逻辑或存档。
+- **只读不改档**：插件仅使用 Harmony `Postfix` 及退出清理钩子监听对话展示，美术图鉴仅对本地 `disco_Data` 执行只读解析，不修改任何游戏原始文件、逻辑或存档；安装包本身不含任何游戏版权原画素材，所有图片均在本地即时提取（仅供个人欣赏）。
 - **仅限本机通信**：Mod 默认仅向 `http://127.0.0.1:17890/events` 推送台词事件，接收端已拦截跨站浏览器请求；除向你配置的 LLM API 发起提问外无其他外部网络请求。
-- **本地数据目录**：设置、词条本与历史会话保存在 `%APPDATA%\disco-companion\`（`settings.json`、`glossary.json`、`sessions.json`），覆盖升级程序不会丢失个人数据。
+- **本地数据目录**：设置、词条本、历史会话与图鉴缩略图缓存保存在 `%APPDATA%\disco-companion\`（`settings.json`、`glossary.json`、`sessions.json`、`art-cache\`），覆盖升级程序不会丢失个人数据。
 - **临时禁用 Mod**：将游戏根目录下的 `winhttp.dll` 改名（如 `winhttp.dll.bak`），或修改 `doorstop_config.ini` 中的 `enabled = false`。
 - **彻底卸载 Mod**：删除游戏根目录下的 `BepInEx\`、`dotnet\`、`winhttp.dll`、`doorstop_config.ini`、`.doorstop_version`、`changelog.txt` 即可恢复原版游戏目录。
 
@@ -85,6 +86,7 @@
   2. 确认首次安装 BepInEx 后已重启过一次游戏，且 `DiscoCompanion.Mod.dll` 位于 `BepInEx\plugins\DiscoCompanion\`；
   3. 检查 `<游戏安装目录>\BepInEx\LogOutput.log` 中是否有 `Disco Companion Exporter` 加载日志或报错。
 - **未识别到存档进度**：默认监听 `%USERPROFILE%\AppData\LocalLow\ZAUM Studio\Disco Elysium\SaveGames`，若路径不同可在设置页手动修改并点击「刷新」。
+- **图鉴未识别到游戏目录**：默认自动探测 Steam 库路径；若游戏安装在自定义或 GOG/Epic 路径，可在「图鉴」页右上角点击「目录」或在设置页修改「游戏安装目录」（选择含 `disco_Data` 的根目录）。
 
 ---
 
@@ -95,10 +97,11 @@
 ```text
 .
 ├── companion/                  # Electron + React + TypeScript 桌面伴读浮窗
-│   ├── electron/               # 主进程：窗口/悬浮球、本地 HTTP 接收、存档监听、LLM 流式客户端
-│   ├── src/                    # 渲染进程：React 界面与原版纸带 / 黑白极简双主题
+│   ├── electron/               # 主进程：窗口/悬浮球、本地 HTTP 接收、存档监听、LLM 流式客户端、离线图鉴调度
+│   ├── src/                    # 渲染进程：React 界面（伴侣 / 词条 / 图鉴）与原版纸带 / 黑白极简双主题
 │   └── scripts/afterPack.cjs   # 打包瘦身钩子（裁剪非中英文 Electron 语言包）
 ├── mod/DiscoCompanion.Mod/     # C# (.NET 6) BepInEx 6 IL2CPP 只读 Harmony 导流插件
+├── tools/DiscoArtExtractor/    # C# (.NET 8 + AssetsTools.NET) 离线 Unity 美术资源提取边车
 ├── scripts/                    # 发行包构建脚本
 └── start-companion.bat         # 本地开发/构建后的快捷启动脚本
 ```
@@ -106,7 +109,7 @@
 ### 环境要求
 
 - Node.js 20+ 与 `pnpm`
-- .NET 6+ SDK（目标框架为 `net6.0`，可使用 .NET 6 / 8 SDK 构建）
+- .NET 8+ SDK（用于构建 `net6.0` 游戏 Mod 与 `net8.0` 离线资源提取边车）
 - 已安装 BepInEx 6 IL2CPP 且启动过一次的《极乐迪斯科》目录（用于提供编译期 `BepInEx\core` 与 `BepInEx\interop` 引用程序集）
 
 ### 启动伴读浮窗（开发 / 本地运行）
@@ -114,6 +117,9 @@
 ```powershell
 cd companion
 pnpm install
+
+# 编译离线图鉴提取边车（首次开发运行图鉴功能前需执行一次）
+pnpm run build:extractor
 
 # 开发模式（Vite 热更新 + Electron）
 pnpm dev

@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppSettings,
+  ArtExportProgress,
+  ArtExportResult,
+  ArtIndexResult,
+  ArtRenderResult,
   AskRequest,
   ChatSession,
   CompanionSnapshot,
@@ -8,6 +12,7 @@ import type {
   DialogueOption,
   GlossaryEntry,
   ModStatus,
+  PickGameDirResult,
   SaveProgress,
   StreamChunkEvent,
   UpdateSettingsResult,
@@ -29,6 +34,11 @@ export interface DiscoApi {
   deleteGlossary: (id: string) => Promise<GlossaryEntry[]>;
   saveSession: (session: ChatSession) => Promise<ChatSession[]>;
   deleteSession: (id: string) => Promise<ChatSession[]>;
+  artIndex: (force?: boolean) => Promise<ArtIndexResult>;
+  artThumb: (id: string, maxSize?: number) => Promise<ArtRenderResult>;
+  artExport: (ids: string[], groupByCategory?: boolean, requestId?: string) => Promise<ArtExportResult>;
+  artPickGameDir: () => Promise<PickGameDirResult>;
+  openPath: (targetPath: string) => Promise<void>;
   onDialogueLine: (cb: (line: DialogueLine) => void) => () => void;
   onDialogueOptions: (cb: (options: DialogueOption[]) => void) => () => void;
   onModStatus: (cb: (status: ModStatus) => void) => () => void;
@@ -36,6 +46,7 @@ export interface DiscoApi {
   onSettingsChanged: (cb: (settings: AppSettings) => void) => () => void;
   onStreamChunk: (cb: (event: StreamChunkEvent) => void) => () => void;
   onWindowShown: (cb: () => void) => () => void;
+  onArtExportProgress: (cb: (progress: ArtExportProgress) => void) => () => void;
 }
 
 const api: DiscoApi = {
@@ -54,6 +65,12 @@ const api: DiscoApi = {
   deleteGlossary: (id) => ipcRenderer.invoke('companion:deleteGlossary', id),
   saveSession: (session) => ipcRenderer.invoke('companion:saveSession', session),
   deleteSession: (id) => ipcRenderer.invoke('companion:deleteSession', id),
+  artIndex: (force) => ipcRenderer.invoke('companion:artIndex', force),
+  artThumb: (id, maxSize) => ipcRenderer.invoke('companion:artThumb', id, maxSize),
+  artExport: (ids, groupByCategory, requestId) =>
+    ipcRenderer.invoke('companion:artExport', ids, groupByCategory, requestId),
+  artPickGameDir: () => ipcRenderer.invoke('companion:artPickGameDir'),
+  openPath: (targetPath) => ipcRenderer.invoke('companion:openPath', targetPath),
 
   onDialogueLine: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, line: DialogueLine) => cb(line);
@@ -89,6 +106,11 @@ const api: DiscoApi = {
     const listener = () => cb();
     ipcRenderer.on('companion:shown', listener);
     return () => ipcRenderer.removeListener('companion:shown', listener);
+  },
+  onArtExportProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, progress: ArtExportProgress) => cb(progress);
+    ipcRenderer.on('companion:artExportProgress', listener);
+    return () => ipcRenderer.removeListener('companion:artExportProgress', listener);
   },
 };
 

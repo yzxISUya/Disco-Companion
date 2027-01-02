@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import path from 'node:path';
 import type { DialogueLine, DialogueOption, ModStatus } from './types';
+export { getDefaultFallbackJsonlPath } from './gameDiscovery';
 
 const MAX_LINES = 300;
 const MOD_TIMEOUT_MS = 25_000;
@@ -423,71 +423,4 @@ export class DialogueReceiver {
       this.server = null;
     }
   }
-}
-
-function discoverSteamLibraryRoots(): string[] {
-  const roots = new Set<string>();
-  const steamDirs = [
-    process.env['PROGRAMFILES(X86)'] ? path.join(process.env['PROGRAMFILES(X86)'], 'Steam') : '',
-    process.env.PROGRAMFILES ? path.join(process.env.PROGRAMFILES, 'Steam') : '',
-    'C:\\Steam',
-    'D:\\Steam',
-    'D:\\steam',
-    'E:\\Steam',
-    'F:\\Steam',
-    'G:\\Steam',
-  ].filter(Boolean);
-
-  for (const dir of steamDirs) {
-    try {
-      if (!fs.existsSync(dir)) continue;
-      roots.add(dir);
-      const vdfPath = path.join(dir, 'steamapps', 'libraryfolders.vdf');
-      if (!fs.existsSync(vdfPath)) continue;
-      const vdf = fs.readFileSync(vdfPath, 'utf-8');
-      const matches = vdf.matchAll(/"path"\s+"([^"]+)"/gi);
-      for (const m of matches) {
-        const libPath = m[1].replace(/\\\\/g, '\\').trim();
-        if (libPath) roots.add(libPath);
-      }
-    } catch {
-      // Ignore inaccessible drives or unreadable vdf
-    }
-  }
-
-  return Array.from(roots);
-}
-
-export function getDefaultFallbackJsonlPath(preferredPath?: string): string {
-  if (preferredPath && preferredPath.trim() && fs.existsSync(preferredPath.trim())) {
-    return preferredPath.trim();
-  }
-
-  const relativePluginLog = path.join(
-    'steamapps',
-    'common',
-    'Disco Elysium',
-    'BepInEx',
-    'plugins',
-    'DiscoCompanion',
-    'dialogue_stream.jsonl',
-  );
-
-  let firstGameCandidate: string | null = null;
-  for (const libRoot of discoverSteamLibraryRoots()) {
-    const candidate = path.join(libRoot, relativePluginLog);
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-    const gameDir = path.join(libRoot, 'steamapps', 'common', 'Disco Elysium');
-    if (!firstGameCandidate && fs.existsSync(gameDir)) {
-      firstGameCandidate = candidate;
-    }
-  }
-
-  return (
-    preferredPath?.trim() ||
-    firstGameCandidate ||
-    path.join('D:', 'steam', relativePluginLog)
-  );
 }

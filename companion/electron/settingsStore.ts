@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
+import { detectDiscoGameDir } from './gameDiscovery';
 import type { AppSettings, ChatSession, GlossaryEntry, ReasoningEffort } from './types';
 
 const VALID_REASONING_EFFORTS = new Set<ReasoningEffort>(['', 'none', 'low', 'medium', 'high']);
@@ -85,6 +86,7 @@ export function getDefaultSettings(): AppSettings {
     showEnglish: true,
     glossaryHighlight: false,
     saveDir: getDefaultSaveDir(),
+    gameDir: detectDiscoGameDir(),
   };
 }
 
@@ -152,6 +154,7 @@ export class SettingsStore {
         reasoningEffort: parseReasoningEffort(parsed.reasoningEffort),
         apiKey: parsed.apiKey?.trim() || defaults.apiKey,
         saveDir: parsed.saveDir?.trim() || defaults.saveDir,
+        gameDir: parsed.gameDir?.trim() || defaults.gameDir,
       };
     } catch {
       return defaults;

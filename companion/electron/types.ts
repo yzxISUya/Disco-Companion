@@ -68,6 +68,7 @@ export interface AppSettings {
   showEnglish: boolean;
   glossaryHighlight: boolean;
   saveDir: string;
+  gameDir: string;
   fallbackLogPath?: string;
   windowBounds?: {
     x: number;
@@ -156,4 +157,59 @@ export interface CompanionSnapshot {
   settings: AppSettings;
   glossary: GlossaryEntry[];
   sessions: ChatSession[];
+}
+
+export type ArtCategory = 'portrait' | 'skill' | 'item' | 'illustration';
+
+export interface ArtAssetItem {
+  id: string;
+  name: string;
+  displayName: string;
+  zhName?: string | null;
+  category: ArtCategory;
+  sourceGroup: string;
+  containerPath: string;
+  width: number;
+  height: number;
+  isSmallVariant: boolean;
+  language?: string | null;
+}
+
+export interface ArtIndexResult {
+  ok: boolean;
+  gameDir: string;
+  items: ArtAssetItem[];
+  error?: string;
+  extractorMissing?: boolean;
+}
+
+export interface ArtRenderResult {
+  ok: boolean;
+  id: string;
+  dataUrl?: string;
+  width?: number;
+  height?: number;
+  error?: string;
+}
+
+export interface ArtExportProgress {
+  requestId: string;
+  done: number;
+  total: number;
+  currentName: string;
+}
+
+export interface ArtExportResult {
+  ok: boolean;
+  canceled?: boolean;
+  outDir?: string;
+  exported: number;
+  failed: number;
+  error?: string;
+}
+
+export interface PickGameDirResult {
+  canceled?: boolean;
+  gameDir?: string;
+  error?: string;
 }

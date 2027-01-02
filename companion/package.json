@@ -1,6 +1,6 @@
 {
   "name": "disco-companion",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Spoiler-safe AI companion overlay for Disco Elysium",
   "author": "yzxISUya",
@@ -10,14 +10,15 @@
     "dev:renderer": "vite --port 5173 --strictPort",
     "build:electron": "tsc -p tsconfig.main.json",
     "build:renderer": "tsc -p tsconfig.json --noEmit && vite build",
+    "build:extractor": "dotnet publish ../tools/DiscoArtExtractor/DiscoArtExtractor.csproj -c Release -r win-x64",
     "build": "pnpm run build:electron && pnpm run build:renderer",
     "start": "pnpm run build && electron .",
     "dev": "pnpm run build:electron && concurrently -k \"pnpm run dev:renderer\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.json --noEmit",
-    "dist": "pnpm run build && electron-builder --win",
-    "dist:dir": "pnpm run build && electron-builder --win --dir",
-    "dist:nsis": "pnpm run build && electron-builder --win nsis",
-    "dist:zip": "pnpm run build && electron-builder --win zip"
+    "dist": "pnpm run build:extractor && pnpm run build && electron-builder --win",
+    "dist:dir": "pnpm run build:extractor && pnpm run build && electron-builder --win --dir",
+    "dist:nsis": "pnpm run build:extractor && pnpm run build && electron-builder --win nsis",
+    "dist:zip": "pnpm run build:extractor && pnpm run build && electron-builder --win zip"
   },
   "dependencies": {
     "adm-zip": "^0.5.16"

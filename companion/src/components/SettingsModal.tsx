@@ -106,6 +106,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [customSystemPrompt, setCustomSystemPrompt] = useState(settings.customSystemPrompt);
   const [glossaryHighlight, setGlossaryHighlight] = useState<boolean>(settings.glossaryHighlight);
   const [saveDir, setSaveDir] = useState(settings.saveDir);
+  const [gameDir, setGameDir] = useState(settings.gameDir);
+  const [gameDirError, setGameDirError] = useState<string | null>(null);
 
   useEffect(() => {
     setTheme(settings.theme);
@@ -118,6 +120,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setGlossaryHighlight(settings.glossaryHighlight);
   }, [settings.glossaryHighlight]);
+
+  useEffect(() => {
+    setGameDir(settings.gameDir);
+  }, [settings.gameDir]);
 
   const handleSelectTheme = (nextTheme: ThemeId) => {
     setTheme(nextTheme);
@@ -176,6 +182,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       customSystemPrompt,
       glossaryHighlight,
       saveDir: saveDir.trim(),
+      gameDir: gameDir.trim(),
     });
 
     if (res?.hotkeyError) {
@@ -544,6 +551,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ? `已读取: D${saveProgress.day} ${saveProgress.timeFormatted} · ${saveProgress.areaLabel}`
                 : '尚未读取到 .ntwtf.zip 存档'}
             </span>
+          </div>
+
+          <div className="field-row">
+            <div className="field-label">
+              <span>游戏安装目录（美术图鉴原图提取）</span>
+              <button
+                type="button"
+                className="text-action"
+                onClick={async () => {
+                  setGameDirError(null);
+                  const res = await window.discoApi?.artPickGameDir();
+                  if (!res || res.canceled) return;
+                  if (res.error) {
+                    setGameDirError(res.error);
+                  } else if (res.gameDir) {
+                    setGameDir(res.gameDir);
+                  }
+                }}
+              >
+                浏览
+              </button>
+            </div>
+            <input
+              className="line-input"
+              value={gameDir}
+              onChange={(e) => {
+                setGameDir(e.target.value);
+                if (gameDirError) setGameDirError(null);
+              }}
+              placeholder="自动探测 Steam 目录（含 disco_Data）"
+            />
+            {gameDirError && <span className="field-error">{gameDirError}</span>}
           </div>
 
           <div className="settings-section-divider">

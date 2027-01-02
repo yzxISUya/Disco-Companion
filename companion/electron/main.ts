@@ -2,23 +2,29 @@ import path from 'node:path';
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
   screen,
+  shell,
   Tray,
 } from 'electron';
+import { ArtExtractorService } from './artExtractor';
+import { isValidDiscoGameDir } from './gameDiscovery';
 import { LlmClient } from './llmClient';
 import { DialogueReceiver, getDefaultFallbackJsonlPath } from './receiver';
 import { SaveWatcher } from './saveWatcher';
 import { SettingsStore } from './settingsStore';
 import type {
   AppSettings,
+  ArtExportResult,
   AskRequest,
   ChatSession,
   CompanionSnapshot,
   GlossaryEntry,
+  PickGameDirResult,
   UpdateSettingsResult,
 } from './types';
 
@@ -29,6 +35,7 @@ let store: SettingsStore;
 let receiver: DialogueReceiver;
 let saveWatcher: SaveWatcher;
 let llmClient: LlmClient;
+let artExtractor: ArtExtractorService;
 let registeredHotkey: string | null = null;
 let isQuitting = false;
 
@@ -407,6 +414,86 @@ function registerIpcHandlers(): void {
   ipcMain.handle('companion:deleteSession', (_event, id: string) => {
     return store.deleteSession(id);
   });
+
+  ipcMain.handle('companion:artIndex', async (_event, force = false) => {
+    return artExtractor.getIndex(store.getSettings().gameDir, Boolean(force));
+  });
+
+  ipcMain.handle('companion:artThumb', async (_event, id: string, maxSize = 260) => {
+    return artExtractor.renderImageDataUrl(store.getSettings().gameDir, id, maxSize);
+  });
+
+  ipcMain.handle(
+    'companion:artExport',
+    async (
+      _event,
+      ids: string[],
+      groupByCategory = true,
+      requestId = `exp_${Date.now()}`,
+    ): Promise<ArtExportResult> => {
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return { ok: false, exported: 0, failed: 0, error: '请先勾选要导出的图片。' };
+      }
+
+      const picker = mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showOpenDialog(mainWindow, {
+            title: `选择导出目录（共 ${ids.length} 张原图）`,
+            buttonLabel: '导出到此文件夹',
+            properties: ['openDirectory', 'createDirectory'],
+          })
+        : await dialog.showOpenDialog({
+            title: `选择导出目录（共 ${ids.length} 张原图）`,
+            buttonLabel: '导出到此文件夹',
+            properties: ['openDirectory', 'createDirectory'],
+          });
+
+      if (picker.canceled || picker.filePaths.length === 0) {
+        return { ok: false, canceled: true, exported: 0, failed: 0 };
+      }
+
+      const outDir = picker.filePaths[0];
+      return artExtractor.exportAssets(
+        store.getSettings().gameDir,
+        ids,
+        outDir,
+        Boolean(groupByCategory),
+        requestId,
+        (progress) => sendToMain('companion:artExportProgress', progress),
+      );
+    },
+  );
+
+  ipcMain.handle('companion:artPickGameDir', async (): Promise<PickGameDirResult> => {
+    const picker = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showOpenDialog(mainWindow, {
+          title: '选择《极乐迪斯科》游戏安装根目录（包含 disco_Data）',
+          buttonLabel: '选择此目录',
+          properties: ['openDirectory'],
+        })
+      : await dialog.showOpenDialog({
+          title: '选择《极乐迪斯科》游戏安装根目录（包含 disco_Data）',
+          buttonLabel: '选择此目录',
+          properties: ['openDirectory'],
+        });
+
+    if (picker.canceled || picker.filePaths.length === 0) {
+      return { canceled: true };
+    }
+
+    const picked = picker.filePaths[0];
+    if (!isValidDiscoGameDir(picked)) {
+      return { error: `所选目录中未找到 disco_Data 文件夹：${picked}` };
+    }
+
+    const updated = store.updateSettings({ gameDir: picked });
+    broadcast('companion:settingsChanged', updated);
+    return { gameDir: picked };
+  });
+
+  ipcMain.handle('companion:openPath', async (_event, targetPath: string) => {
+    if (!targetPath) return;
+    await shell.openPath(targetPath);
+  });
 }
 
 const singleLock = app.requestSingleInstanceLock();
@@ -420,6 +507,7 @@ if (!singleLock) {
   app.whenReady().then(async () => {
     store = new SettingsStore();
     llmClient = new LlmClient();
+    artExtractor = new ArtExtractorService();
     const settings = store.getSettings();
 
     receiver = new DialogueReceiver(settings.port, {
@@ -433,7 +521,9 @@ if (!singleLock) {
       },
     });
 
-    receiver.hydrateFromJsonl(getDefaultFallbackJsonlPath(settings.fallbackLogPath));
+    receiver.hydrateFromJsonl(
+      getDefaultFallbackJsonlPath(settings.fallbackLogPath, settings.gameDir),
+    );
     try {
       await receiver.start();
     } catch (err) {
@@ -457,5 +547,6 @@ if (!singleLock) {
     globalShortcut.unregisterAll();
     receiver?.stop();
     saveWatcher?.stop();
+    artExtractor?.stop();
   });
 }

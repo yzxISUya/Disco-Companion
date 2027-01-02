@@ -9,6 +9,8 @@ companion/release/
 release/
 mod/**/bin/
 mod/**/obj/
+tools/**/bin/
+tools/**/obj/
 
 # Local secrets & runtime logs
 .env
